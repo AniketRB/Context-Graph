@@ -1,0 +1,23 @@
+{
+  "name": "@contextgraph/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts"
+  },
+  "dependencies": {
+    "@contextgraph/shared": "workspace:*",
+    "@contextgraph/database": "workspace:*",
+    "@contextgraph/events": "workspace:*",
+    "@contextgraph/intelligence": "workspace:*",
+    "@contextgraph/core": "workspace:*",
+    "@contextgraph/mcp": "workspace:*",
+    "@contextgraph/adapter-codex": "workspace:*",
+    "@fastify/static": "9.3.0",
+    "fastify": "5.12.7",
+    "tsx": "4.23.15",
+    "zod": "4.6.7"
+  }
+}

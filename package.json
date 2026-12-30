@@ -1,0 +1,37 @@
+{
+  "name": "contextgraph",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first, intent-aware visual workflow graph for AI agent conversations.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "pnpm --filter @contextgraph/web build && pnpm --filter @contextgraph/server start",
+    "build": "pnpm --filter @contextgraph/web build",
+    "serve": "pnpm --filter @contextgraph/server start",
+    "mcp": "tsx packages/mcp/src/stdio.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @contextgraph/web typecheck",
+    "lint": "node scripts/lint.mjs",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e/run-e2e.mjs",
+    "demo:seed": "tsx scripts/seed-demo.ts",
+    "perf": "tsx scripts/perf.ts",
+    "db:path": "tsx scripts/db-path.ts",
+    "local:connect": "tsx scripts/connect-local.ts",
+    "local:start": "node scripts/start-local.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "22.20.8",
+    "playwright": "1.63.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "zod": "4.6.7"
+  }
+}

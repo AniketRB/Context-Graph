@@ -1,0 +1,10 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+const root = fileURLToPath(new URL('..', import.meta.url));
+const env = { ...process.env, CONTEXTGRAPH_HOST: '127.0.0.1', CONTEXTGRAPH_PORT: process.env.CONTEXTGRAPH_PORT || '4318', CONTEXTGRAPH_DB: process.env.CONTEXTGRAPH_DB || join(root, '.local-data', 'contextgraph.db'), CONTEXTGRAPH_LLM_BASE_URL: '', CONTEXTGRAPH_LLM_MODEL: '', CONTEXTGRAPH_LLM_API_KEY: '' };
+const child = spawn(process.execPath, ['--import', pathToFileURL(join(root, 'node_modules/tsx/dist/loader.mjs')).href, join(root, 'apps/server/src/main.ts')], { cwd: root, env, stdio: 'inherit', windowsHide: true });
+child.on('error', (error) => { console.error(error.message); process.exitCode = 1; });
+child.on('exit', (code) => { process.exitCode = code ?? 0; });
+process.on('SIGINT', () => child.kill());
+process.on('SIGTERM', () => child.kill());

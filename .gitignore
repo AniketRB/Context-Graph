@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.data/
+.demo-data/
+.local-data/
+local-config/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local
+test-results/
+playwright-report/
+coverage/
+*.log
+.DS_Store
