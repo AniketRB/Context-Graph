@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, mkdir, cp, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const executable = process.argv[2] || join(root, 'release', 'win-unpacked', 'ContextGraph.exe');
+const executable = process.argv[2] ? resolve(process.argv[2]) : join(root, 'release', 'win-unpacked', 'ContextGraph.exe');
 const launchOnly = process.argv.includes('--launch-only');
+const outputLabel = process.argv.find((argument) => argument.startsWith('--output='))?.slice('--output='.length);
+if (outputLabel && !/^[a-z0-9-]+$/.test(outputLabel)) throw new Error('Smoke output label must use lowercase letters, digits, and hyphens.');
 const profile = await mkdtemp(join(tmpdir(), 'contextgraph-desktop-smoke-'));
 const report = join(profile, 'smoke.json');
 const child = spawn(executable, ['--desktop-smoke'], { env: { ...process.env, CONTEXTGRAPH_DESKTOP_DATA_DIR: profile, CONTEXTGRAPH_DESKTOP_SMOKE_REPORT: report }, windowsHide: true, stdio: 'ignore' });
@@ -47,8 +49,9 @@ try {
   result.validationScope = launchOnly ? 'Executable launch, rendered UI, local service and renderer isolation. Bundled MCP is tested separately from the unpacked application.' : 'Packaged UI, local service, renderer isolation and bundled MCP initialization/tool discovery.';
   const output = join(root, 'test-results', 'desktop');
   await mkdir(output, { recursive: true });
-  await writeFile(join(output, launchOnly ? 'portable-smoke.json' : 'smoke.json'), JSON.stringify(result, null, 2));
-  try { await access(join(profile, 'desktop.png')); await cp(join(profile, 'desktop.png'), join(output, launchOnly ? 'portable.png' : 'desktop.png')); } catch {}
+  const reportName = launchOnly ? `${outputLabel || 'portable'}-smoke` : 'smoke';
+  await writeFile(join(output, `${reportName}.json`), JSON.stringify(result, null, 2));
+  try { await access(join(profile, 'desktop.png')); await cp(join(profile, 'desktop.png'), join(output, `${reportName}.png`)); } catch {}
   console.log(JSON.stringify(result, null, 2));
   if (!result.ok) process.exitCode = 1;
 } finally {

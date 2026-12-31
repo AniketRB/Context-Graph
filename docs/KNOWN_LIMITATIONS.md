@@ -18,7 +18,7 @@
 - Managed chat: file-change/command approvals are surfaced, but other server requests (user-input prompts, MCP elicitations) are declined with an explanatory error.
 - Branch comparison compares recorded tasks/decisions/responses; it does not diff code.
 - Graph rendering is capped at 600 nodes per view (use filters). Layout is automatic; manual positions are not saved.
-- Windows Electron desktop packaging is included. Executable validation and artifact details are recorded in TEST_REPORT.md; publisher signing, clean second-machine installation and macOS desktop packaging are not established by a local smoke test.
+- Windows Electron desktop packaging is included. The unpacked app passed its local smoke check, but the distributable NSIS installer and portable launcher returned “Illegal System DLL Relocation” before the smoke report was created in this managed Windows environment. Do not publish or rely on those downloads until a clean Windows launch is verified. See TEST_REPORT.md. Publisher signing, clean second-machine installation and macOS packaging are also unverified.
 - Existing internal review records imported by older builds are retained, with their derived work hidden from normal views. Historical task state affected by earlier misclassification may still require user correction. Automatically discovered projects with no visible sessions may remain in the project selector.
 - Accessibility: icons+labels+keyboard focus are provided, but no formal audit was performed.
 - Not implemented by design: payments, subscriptions, licensing enforcement, teams, sync.
