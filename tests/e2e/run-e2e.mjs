@@ -133,6 +133,7 @@ await step('a session opens its own workflow and unrelated tasks stay out of the
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await page.locator('.card').filter({ has: page.getByRole('button', { name: `◷ ${session.title}`, exact: true }) }).getByRole('button', { name: 'View workflow', exact: true }).click();
   await page.getByLabel('Filter by session').waitFor();
+  await page.waitForFunction((id) => document.querySelector('[aria-label="Filter by session"]')?.value === id, session.id);
   assert(await page.getByLabel('Filter by session').inputValue() === session.id, 'session filter must match the selected conversation');
   const graph = await (await fetch(`${base}/api/projects/${demo.id}/graph?sessionId=${session.id}&depth=3`)).json();
   const expected = graph.nodes.filter((n) => n.type === 'task');

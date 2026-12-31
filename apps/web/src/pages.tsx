@@ -10,7 +10,7 @@ export interface PageProps {
   select: (type: string, id: string) => void;
   openContext: (o: { taskId?: string; modeId?: string; checkpointId?: string; sessionId?: string; branchId?: string; requestId?: string; from?: string; to?: string }) => void;
   goto: (page: string) => void;
-  openSessionGraph: (id: string) => void;
+  openSessionGraph: (id: string, projectId: string) => void;
 }
 
 const H = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
@@ -107,7 +107,7 @@ export function SessionsPage(p: PageProps) {
               <span className={`chip ${s.sourceKind === 'live' || s.sourceKind === 'managed' ? 'text-good' : ''}`} title="How this session reached ContextGraph. Only genuinely live/managed sources are labelled live.">{s.sourceKind}</span>
               <span className="text-muted">{s.eventCount} events · {fmt(s.startedAt)}</span>
               <span className="text-[11px] text-muted">association: {s.metadata?.associationMethod ?? 'n/a'}</span>
-              <button className="btn btn-primary" onClick={() => p.openSessionGraph(s.id)}>View workflow</button>
+              <button className="btn btn-primary" onClick={() => p.openSessionGraph(s.id, p.projectId)}>View workflow</button>
               <button className="btn" onClick={() => p.select('session', s.id)}>Session details</button>
               <button className="btn ml-auto" onClick={() => run(() => api(`/api/sessions/${s.id}/assign`, { body: { projectId: null } }))} title="Detach from this project; history is kept as an unassigned session">Disconnect</button>
             </div>

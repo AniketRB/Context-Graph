@@ -48,14 +48,20 @@ jobs:
             test-results/desktop/*-smoke.json
             test-results/desktop/*-smoke.png
       - name: Attach binaries to a draft release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $releaseJson = gh release view $env:GITHUB_REF_NAME --json isDraft --repo $env:GITHUB_REPOSITORY
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $releaseTag = $env:GITHUB_REF_NAME
+          } else {
+            $package = Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json
+            $releaseTag = "v$($package.version)"
+          }
+          $releaseJson = gh release view $releaseTag --json isDraft --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:GITHUB_REF_NAME --draft --generate-notes --repo $env:GITHUB_REPOSITORY
+            gh release create $releaseTag --draft --generate-notes --repo $env:GITHUB_REPOSITORY
           } else {
             $releaseInfo = $releaseJson | ConvertFrom-Json
             if (-not $releaseInfo.isDraft) {
@@ -63,4 +69,4 @@ jobs:
               exit 0
             }
           }
-          gh release upload $env:GITHUB_REF_NAME release/ContextGraph-*.exe release/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload $releaseTag release/ContextGraph-*.exe release/SHA256SUMS.txt --clobber --repo $env:GITHUB_REPOSITORY

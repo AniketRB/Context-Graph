@@ -56,7 +56,6 @@ export default function App() {
   const closeGuide = () => { LS.set('cg.guide.v02', 'done'); setGuideOpen(false); };
   useEffect(() => { setNavOpen(false); }, [page]);
   const [graphSessionId, setGraphSessionId] = useState('');
-  useEffect(() => { setGraphSessionId(''); }, [projectId]);
   const [sel, setSel] = useState<{ type: string; id: string } | null>(null);
   const [ctxReq, setCtxReq] = useState<any>(null);
   const [chat, setChat] = useState(false);
@@ -67,6 +66,7 @@ export default function App() {
     if (!projects.data) return;
     if (projectId && projects.data.some((p) => p.id === projectId)) return;
     const first = projects.data.find((p) => !p.isDemo) ?? projects.data[0];
+    setGraphSessionId('');
     setProjectId(first?.id ?? null);
   }, [projects.data, projectId]);
   useEffect(() => {
@@ -101,10 +101,11 @@ export default function App() {
 
   if (projects.error) return <ErrorBox error={projects.error} onRetry={projects.reload} />;
   if (projects.loading && !projects.data) return <div className="p-6 text-muted">Loading…</div>;
-  if (!projects.data?.length || onboardingInProgress) return <Onboarding done={(id) => { setOnboardingInProgress(false); setProjectId(id); bump(); }} theme={theme} setTheme={setTheme} />;
+  if (!projects.data?.length || onboardingInProgress) return <Onboarding done={(id) => { setOnboardingInProgress(false); setProjectId(id); setGraphSessionId(''); bump(); }} theme={theme} setTheme={setTheme} />;
 
   if (!projectId || !projects.data.some((p) => p.id === projectId)) return <div className="p-6 text-muted">Loading…</div>;
-  const pageProps = { projectId: projectId!, version, refresh: bump, select, openContext, goto, openSessionGraph: (id: string) => { setGraphSessionId(id); setSel(null); setPage('graph'); } };
+  const changeProject = (id: string) => { setProjectId(id); setGraphSessionId(''); setSel(null); };
+  const pageProps = { projectId: projectId!, version, refresh: bump, select, openContext, goto, openSessionGraph: (id: string, sessionProjectId: string) => { changeProject(sessionProjectId); setGraphSessionId(id); setPage('graph'); } };
   const showPanel = !!sel && !['integrations', 'settings', 'help', 'projects'].includes(page);
 
   return (
@@ -113,7 +114,7 @@ export default function App() {
       <header className="app-header flex items-center gap-3 px-3 py-1.5 border-b border-line bg-panel flex-wrap">
         <button className="btn mobile-menu" aria-label="Toggle navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>☰</button>
         <b className="app-brand"><span aria-hidden>◈</span> ContextGraph</b>
-        <select className="inp max-w-60" aria-label="Project" value={projectId ?? ''} onChange={(e) => { setProjectId(e.target.value); setSel(null); }}>
+        <select className="inp max-w-60" aria-label="Project" value={projectId ?? ''} onChange={(e) => changeProject(e.target.value)}>
           {projects.data.map((p) => <option key={p.id} value={p.id}>{p.isDemo ? '[DEMO] ' : ''}{p.name}</option>)}
         </select>
         {project?.isDemo && <span className="chip text-warn" title="Sample data, isolated from real projects">DEMO DATA</span>}
@@ -161,7 +162,7 @@ export default function App() {
           {page === 'integrations' && <IntegrationsPage projectId={projectId} version={version} refresh={bump} />}
           {page === 'settings' && <SettingsPage projectId={projectId} theme={theme} setTheme={setTheme} refresh={bump} />}
           {page === 'help' && <HelpPage replayGuide={() => setGuideOpen(true)} />}
-          {page === 'projects' && <ProjectsPage projects={projects.data} current={projectId} pick={(id) => { setProjectId(id); setSel(null); setPage('requests'); }} refresh={bump} />}
+          {page === 'projects' && <ProjectsPage projects={projects.data} current={projectId} pick={(id) => { changeProject(id); setPage('requests'); }} refresh={bump} />}
         </main>
         {showPanel && (
           <aside className="selection-details w-[380px] shrink-0 border-l border-line bg-panel overflow-auto" aria-label="Selection details">
@@ -189,7 +190,8 @@ function GraphPage(p: { projectId: string; version: number; modes: any[]; sel: {
   const [suggested, setSuggested] = useState(true);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const sessions = useAsync(() => api<any[]>(`/api/sessions${qs({ projectId: p.projectId })}`), [p.projectId, p.version]);
-  const params = { view, depth, modeId, sessionId: p.sessionId, status: statuses, from: from ? new Date(from).toISOString() : '', to: to ? new Date(to + 'T23:59:59').toISOString() : '', suggested: suggested ? '' : '0', collapsed };
+  const selectedSessionId = sessions.data?.some((session) => session.id === p.sessionId) ? p.sessionId : '';
+  const params = { view, depth, modeId, sessionId: selectedSessionId, status: statuses, from: from ? new Date(from).toISOString() : '', to: to ? new Date(to + 'T23:59:59').toISOString() : '', suggested: suggested ? '' : '0', collapsed };
   const { data, error, loading, reload } = useAsync(() => api<GraphPayload>(`/api/projects/${p.projectId}/graph${qs(params)}`), [p.projectId, p.version, JSON.stringify(params)]);
   const selNode = data?.nodes.find((n) => n.entityId === p.sel?.id);
   const VIEW_LABEL: Record<GraphView, string> = { project: 'Project', mode: 'By mode', session: 'Sessions', timeline: 'Timeline', unfinished: 'Unfinished' };
@@ -201,7 +203,7 @@ function GraphPage(p: { projectId: string; version: number; modes: any[]; sel: {
         </div>
         <label className="flex items-center gap-1" title="1 = modes · 2 = + tasks · 3 = + checkpoints/decisions/branches · 4 = + originating prompts">Depth <input type="range" min={1} max={4} value={depth} onChange={(e) => setDepth(+e.target.value)} aria-label="Depth" /><b>{depth}</b></label>
         <select className="inp" aria-label="Filter by mode" value={modeId} onChange={(e) => setModeId(e.target.value)}><option value="">all modes</option>{p.modes.filter((m) => m.status !== 'archived').map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-        <select className="inp max-w-xs" aria-label="Filter by session" value={p.sessionId} onChange={(e) => p.setSessionId(e.target.value)}><option value="">all sessions</option>{sessions.data?.map((s) => <option key={s.id} value={s.id}>{s.agent} · {s.title || s.externalId || s.id}</option>)}</select>
+        <select className="inp max-w-xs" aria-label="Filter by session" value={selectedSessionId} onChange={(e) => p.setSessionId(e.target.value)}><option value="">all sessions</option>{sessions.data?.map((s) => <option key={s.id} value={s.id}>{s.agent} · {s.title || s.externalId || s.id}</option>)}</select>
         <details className="relative">
           <summary className="btn cursor-pointer list-none">Status{statuses.length ? ` (${statuses.length})` : ''} ▾</summary>
           <div className="absolute z-20 card p-2 grid gap-1 mt-1 w-44">

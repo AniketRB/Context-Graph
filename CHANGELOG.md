@@ -9,6 +9,7 @@ Comparison baseline: `68df033` (published local Codex workflow alpha).
 | Tasks were tracked, but a multi-item prompt had no independent fulfillment ledger. | Each detected requested outcome has a source-linked requirement, status, evidence and review history. Agent suggestions do not automatically become user commitments. |
 | A broad assistant completion claim could be applied to several focused tasks. | Completion attribution is narrower; reported implementation remains separate from verified fulfillment. |
 | Active mode state was project-wide. | Conversation workstreams give detected modes separate workflow branches and session focus. A branch is organizational unless an explicit agent action is performed. |
+| Opening a session workflow could briefly request a graph with a stale session filter. | Session selection now waits for the matching project session list, and changing projects clears the previous session filter. |
 | A conversational detour could pause previous work automatically. | Detours preserve outstanding work without treating the topic change as an explicit pause. |
 | Selecting a preferred branch silently archived siblings from its checkpoint. | Preference and archiving are separate choices, so parallel workstreams remain available. |
 | First-use guidance concentrated on connection setup. | A skippable, replayable interactive sample teaches modes, connected branches, detours, verification and continuation. |
