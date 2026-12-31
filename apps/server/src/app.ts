@@ -3,18 +3,19 @@
 // DNS-rebinding defence (Host header is also validated).
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
+import { z } from 'zod';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Engine, EngineError, buildContextPackage, buildGraph, nodeDetail } from '@contextgraph/core';
 import { EventTailer, eventsSince } from '@contextgraph/events';
-import { GRAPH_VIEWS, type EntityType } from '@contextgraph/shared';
+import { GRAPH_VIEWS, REQUIREMENT_STATUSES, type EntityType } from '@contextgraph/shared';
 import { CodexManager } from './codex-manager.ts';
 import { seedDemo } from './demo.ts';
 import { redact } from './redact.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const repoRoot = resolve(here, '../../..');
+export const repoRoot = process.env.CONTEXTGRAPH_REPO_ROOT || resolve(here, '../../..');
 
 export interface AppOptions {
   engine: Engine;
@@ -50,6 +51,7 @@ export async function buildApp(opts: AppOptions) {
       const status = { not_found: 404, invalid: 400, conflict: 409, forbidden: 403 }[err.code];
       return reply.code(status).send({ error: err.code, message: err.message });
     }
+    if (err instanceof z.ZodError) return reply.code(400).send({ error: 'invalid', message: err.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('; ') });
     if (err.validation || err.statusCode === 400) return reply.code(400).send({ error: 'invalid', message: err.message });
     app.log.error(redact(String(err?.stack ?? err)));
     return reply.code(err.statusCode ?? 500).send({ error: 'internal', message: redact(String(err?.message ?? err)) });
@@ -60,7 +62,7 @@ export async function buildApp(opts: AppOptions) {
   const list = (s?: string) => (s ? s.split(',').filter(Boolean) : undefined);
 
   // ── meta
-  app.get('/api/health', async () => ({ ok: true, version: '0.1.0', db: engine.db.path, bind: opts.host, providers: engine.providers.map((p) => ({ name: p.name, method: p.method, external: p.external, ...p.status() })) }));
+  app.get('/api/health', async () => ({ ok: true, version: '0.2.0', db: engine.db.path, bind: opts.host, providers: engine.providers.map((p) => ({ name: p.name, method: p.method, external: p.external, ...p.status() })) }));
   app.get('/api/docs/:name', async (req, reply) => {
     const name = (req.params as any).name as string;
     if (!['USER_MANUAL', 'ARCHITECTURE', 'INTEGRATION', 'KNOWN_LIMITATIONS', 'DATA_MODEL', 'INSTALLATION'].includes(name)) return reply.code(404).send({ error: 'not_found', message: 'Unknown document' });
@@ -92,6 +94,36 @@ export async function buildApp(opts: AppOptions) {
   app.get('/api/sessions/:id/events', async (req) => engine.listEvents((req.params as any).id, { limit: Number(q(req).limit ?? 500), offset: Number(q(req).offset ?? 0) }));
   app.post('/api/sessions/:id/assign', async (req) => engine.assignSession((req.params as any).id, body(req).projectId ?? null));
   app.post('/api/projects/:id/session-links/suggest', async (req) => engine.suggestSessionLinks((req.params as any).id));
+  app.get('/api/sessions/:id/workstreams', async (req) => engine.listWorkstreams((req.params as any).id));
+  const modeAction = z.object({ modeId: z.string().min(1).nullable(), deliver: z.boolean().optional() }).strict();
+  app.post('/api/sessions/:id/mode', async (req) => {
+    const b = modeAction.parse(body(req));
+    const session = engine.getSession((req.params as any).id);
+    if (!session.projectId) throw new EngineError('invalid', 'Assign the conversation to a project first');
+    const mode = engine.activateMode(session.projectId, b.modeId, 'user', session.id);
+    const checkpoint = engine.createCheckpoint(session.projectId, { sessionId: session.id, title: `Focus: ${mode?.name ?? 'none'}`, trigger: 'mode_switch', modeIds: mode ? [mode.id] : [], provenance: 'explicit user mode action' }, 'user');
+    if (b.deliver) {
+      if (!mode) throw new EngineError('invalid', 'Select a mode before sending instructions');
+      return { mode, checkpoint, delivery: await codex.deliverMode(session.id, mode.id) };
+    }
+    return { mode, checkpoint, delivery: { status: 'local-only', detail: 'Organized in ContextGraph. No instructions sent to the agent.' } };
+  });
+
+  // A prompt owns requirements independently of task splitting and topic changes.
+  app.get('/api/projects/:id/requests', async (req) => engine.listRequests((req.params as any).id, q(req).sessionId));
+  app.post('/api/projects/:id/requests/rebuild', async (req) => {
+    const b = z.object({ sessionId: z.string().optional() }).strict().parse(body(req));
+    return engine.rebuildRequests((req.params as any).id, b.sessionId);
+  });
+  app.patch('/api/requirements/:id', async (req) => {
+    const b = z.object({ status: z.enum(REQUIREMENT_STATUSES).optional(), text: z.string().trim().min(1).max(10000).optional(), evidence: z.array(z.string().trim().min(1).max(4000)).max(50).optional(), note: z.string().max(4000).optional() }).strict().parse(body(req));
+    return engine.updateRequirement((req.params as any).id, b, 'user');
+  });
+  app.get('/api/requirements/:id/history', async (req) => engine.requirementHistory((req.params as any).id));
+  app.post('/api/requests/:id/requirements', async (req) => {
+    const b = z.object({ text: z.string().trim().min(1).max(10000) }).strict().parse(body(req));
+    return engine.addRequirement((req.params as any).id, b.text);
+  });
 
   // ── modes
   app.get('/api/projects/:id/modes', async (req) => ({ modes: engine.listModesWithCounts((req.params as any).id), duplicates: engine.suggestModeDuplicates((req.params as any).id) }));
@@ -99,7 +131,8 @@ export async function buildApp(opts: AppOptions) {
   app.patch('/api/modes/:id', async (req) => engine.updateMode((req.params as any).id, body(req), 'user'));
   app.post('/api/modes/:id/activate', async (req) => {
     const m = engine.getMode((req.params as any).id);
-    return engine.activateMode(m.projectId, m.id, 'user');
+    const b = z.object({ sessionId: z.string().optional() }).strict().parse(body(req));
+    return engine.activateMode(m.projectId, m.id, 'user', b.sessionId);
   });
   app.post('/api/projects/:id/modes/deactivate', async (req) => engine.activateMode((req.params as any).id, null, 'user') ?? { ok: true });
   app.post('/api/modes/:id/merge', async (req) => engine.mergeModes((req.params as any).id, String(body(req).targetId), 'user'));
@@ -139,10 +172,14 @@ export async function buildApp(opts: AppOptions) {
     const b = body(req);
     const names: string[] = (b.names ?? []).map((n: string) => String(n).trim()).filter(Boolean);
     if (names.length < 1) throw new EngineError('invalid', 'Provide at least one alternative name');
-    return engine.db.tx(() => names.map((name) => engine.createBranch((req.params as any).id, { kind: 'exploratory', name, fromCheckpointId: b.fromCheckpointId, continuation: 'context-based' }, 'user')));
+    const alternativeGroup = `alternatives_${crypto.randomUUID()}`;
+    return engine.db.tx(() => names.map((name) => engine.createBranch((req.params as any).id, { kind: 'exploratory', name, fromCheckpointId: b.fromCheckpointId, continuation: 'context-based', alternativeGroup }, 'user')));
   });
   app.patch('/api/branches/:id', async (req) => engine.updateBranch((req.params as any).id, body(req), 'user'));
-  app.post('/api/branches/:id/select', async (req) => engine.selectBranch((req.params as any).id, 'user'));
+  app.post('/api/branches/:id/select', async (req) => {
+    const b = z.object({ archiveAlternatives: z.boolean().optional() }).strict().parse(body(req));
+    return engine.selectBranch((req.params as any).id, 'user', !!b.archiveAlternatives);
+  });
   app.post('/api/branches/compare', async (req) => engine.compareBranches(body(req).ids ?? []));
 
   // ── graph, detail, search, context
@@ -163,8 +200,8 @@ export async function buildApp(opts: AppOptions) {
     return engine.search({ projectId: (req.params as any).id, q: x.q, from: x.from, to: x.to, sessionId: x.sessionId, modeId: x.modeId, taskId: x.taskId, status: x.status, nodeType: x.nodeType, limit: Number(x.limit ?? 50), offset: Number(x.offset ?? 0) });
   });
   app.post('/api/projects/:id/context', async (req) => {
-    const b = body(req);
-    const pkg = buildContextPackage(engine, (req.params as any).id, { taskId: b.taskId, modeId: b.modeId, checkpointId: b.checkpointId, from: b.from, to: b.to, save: !!b.save });
+    const b = z.object({ taskId: z.string().nullable().optional(), modeId: z.string().nullable().optional(), sessionId: z.string().nullable().optional(), branchId: z.string().nullable().optional(), requestId: z.string().nullable().optional(), checkpointId: z.string().nullable().optional(), from: z.string().optional(), to: z.string().optional(), save: z.boolean().optional() }).strict().parse(body(req));
+    const pkg = buildContextPackage(engine, (req.params as any).id, b);
     engine.noteContextRetrieved((req.params as any).id, { via: 'ui', taskId: b.taskId ?? null }, 'user');
     return pkg;
   });
@@ -192,17 +229,19 @@ export async function buildApp(opts: AppOptions) {
   app.post('/api/integrations/codex/validate-app-server', async (req) => ({ result: await codex.validateAppServer(body(req).cwd), status: codex.status() }));
   app.get('/api/integrations/mcp', async () => {
     const d = codex.detect();
-    const args = ['--import', pathToFileURL(join(repoRoot, 'node_modules/tsx/dist/loader.mjs')).href, join(repoRoot, 'packages/mcp/src/stdio.ts')];
+    const args = process.env.CONTEXTGRAPH_MCP_ENTRY ? [process.env.CONTEXTGRAPH_MCP_ENTRY] : ['--import', pathToFileURL(join(repoRoot, 'node_modules/tsx/dist/loader.mjs')).href, join(repoRoot, 'packages/mcp/src/stdio.ts')];
+    const nodeBinary = process.env.CONTEXTGRAPH_NODE_BINARY || process.execPath;
     const quoted = (s: string) => `"${s.replace(/"/g, '\\"')}"`;
-    const cmd = `codex mcp add contextgraph --env ${quoted(`CONTEXTGRAPH_DB=${engine.db.path}`)} -- ${[process.execPath, ...args].map(quoted).join(' ')}`;
-    return { command: cmd, registered: d.mcpRegistered, detail: d.mcpDetail, dbPath: engine.db.path, stdioEntry: join(repoRoot, 'packages/mcp/src/stdio.ts'), claudeConfig: { mcpServers: { contextgraph: { command: process.execPath, args, env: { CONTEXTGRAPH_DB: engine.db.path } } } } };
+    const cmd = `codex mcp add contextgraph --env ${quoted(`CONTEXTGRAPH_DB=${engine.db.path}`)} -- ${[nodeBinary, ...args].map(quoted).join(' ')}`;
+    return { command: cmd, registered: d.mcpRegistered, detail: d.mcpDetail, dbPath: engine.db.path, stdioEntry: process.env.CONTEXTGRAPH_MCP_ENTRY || join(repoRoot, 'packages/mcp/src/stdio.ts'), claudeConfig: { mcpServers: { contextgraph: { command: nodeBinary, args, env: { CONTEXTGRAPH_DB: engine.db.path } } } } };
   });
   app.post('/api/integrations/mcp/register', async () => {
     const d = codex.detect(true);
     if (!d.binary) throw new EngineError('invalid', 'Codex CLI not found; cannot register automatically. Copy the command instead.');
     const { execFileSync } = await import('node:child_process');
     // Modifies the user's global Codex config — only runs on an explicit click in the UI.
-    execFileSync(d.binary, ['mcp', 'add', 'contextgraph', '--env', `CONTEXTGRAPH_DB=${engine.db.path}`, '--', process.execPath, '--import', pathToFileURL(join(repoRoot, 'node_modules/tsx/dist/loader.mjs')).href, join(repoRoot, 'packages/mcp/src/stdio.ts')], { encoding: 'utf8', timeout: 20000, windowsHide: true });
+    const mcpArgs = process.env.CONTEXTGRAPH_MCP_ENTRY ? [process.env.CONTEXTGRAPH_MCP_ENTRY] : ['--import', pathToFileURL(join(repoRoot, 'node_modules/tsx/dist/loader.mjs')).href, join(repoRoot, 'packages/mcp/src/stdio.ts')];
+    execFileSync(d.binary, ['mcp', 'add', 'contextgraph', '--env', `CONTEXTGRAPH_DB=${engine.db.path}`, '--', process.env.CONTEXTGRAPH_NODE_BINARY || process.execPath, ...mcpArgs], { encoding: 'utf8', timeout: 20000, windowsHide: true });
     return { ok: true, status: codex.detect(true) };
   });
   app.get('/api/settings', async () => ({ dataDir: dirname(engine.db.path), dbPath: engine.db.path, host: opts.host, port: opts.port, providers: engine.providers.map((p) => ({ name: p.name, method: p.method, external: p.external, ...p.status() })), prefs: { theme: engine.getPref('theme', 'system') } }));
@@ -223,7 +262,7 @@ export async function buildApp(opts: AppOptions) {
     let ctx: string | undefined;
     if (b.attachContext) {
       const s = engine.getSession((req.params as any).id);
-      if (s.projectId) ctx = codex.contextFor(s.projectId, b.taskId).markdown;
+      if (s.projectId) ctx = codex.contextFor(s.projectId, b.taskId, s.id).markdown;
     }
     return codex.submitPrompt((req.params as any).id, String(b.text ?? ''), { contextMarkdown: ctx });
   });

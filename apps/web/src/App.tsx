@@ -5,10 +5,12 @@ import { GraphCanvas } from './Graph';
 import { DetailPanel } from './Panel';
 import { BranchesPage, CheckpointsPage, ContextPage, HelpPage, HistoryPage, IntegrationsPage, ModesPage, ProjectsPage, SessionsPage, SettingsPage, UnfinishedPage } from './pages';
 import { Empty, ErrorBox, Quote, STATUS_ICON, copy } from './ui';
+import { GuidedTour, RequestsPage } from './Workflow';
 
-type Page = 'graph' | 'unfinished' | 'sessions' | 'modes' | 'checkpoints' | 'branches' | 'history' | 'context' | 'integrations' | 'settings' | 'help' | 'projects';
+type Page = 'requests' | 'graph' | 'unfinished' | 'sessions' | 'modes' | 'checkpoints' | 'branches' | 'history' | 'context' | 'integrations' | 'settings' | 'help' | 'projects';
 
 const NAV: { id: Page; label: string; icon: string }[] = [
+  { id: 'requests', label: 'Requests & outcomes', icon: '☷' },
   { id: 'graph', label: 'Graph', icon: '◈' },
   { id: 'unfinished', label: 'Unfinished work', icon: '⏸' },
   { id: 'sessions', label: 'Sessions', icon: '◷' },
@@ -48,7 +50,11 @@ export default function App() {
   const [onboardingInProgress, setOnboardingInProgress] = useState(false);
   useEffect(() => { if (projects.data && !projects.data.length) setOnboardingInProgress(true); }, [projects.data]);
   const [projectId, setProjectId] = useState<string | null>(LS.get('cg.project', '') || null);
-  const [page, setPage] = useState<Page>('graph');
+  const [page, setPage] = useState<Page>('requests');
+  const [guideOpen, setGuideOpen] = useState(LS.get('cg.guide.v02', '') !== 'done');
+  const [navOpen, setNavOpen] = useState(false);
+  const closeGuide = () => { LS.set('cg.guide.v02', 'done'); setGuideOpen(false); };
+  useEffect(() => { setNavOpen(false); }, [page]);
   const [graphSessionId, setGraphSessionId] = useState('');
   useEffect(() => { setGraphSessionId(''); }, [projectId]);
   const [sel, setSel] = useState<{ type: string; id: string } | null>(null);
@@ -102,20 +108,22 @@ export default function App() {
   const showPanel = !!sel && !['integrations', 'settings', 'help', 'projects'].includes(page);
 
   return (
-    <div className="h-full flex flex-col">
-      <header className="flex items-center gap-3 px-3 py-1.5 border-b border-line bg-panel flex-wrap">
-        <b className="text-[14px]">◈ ContextGraph</b>
+    <><div className="h-full flex flex-col app-shell" inert={guideOpen}>
+      <a href="#workspace-main" className="skip-link">Skip to workspace</a>
+      <header className="app-header flex items-center gap-3 px-3 py-1.5 border-b border-line bg-panel flex-wrap">
+        <button className="btn mobile-menu" aria-label="Toggle navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>☰</button>
+        <b className="app-brand"><span aria-hidden>◈</span> ContextGraph</b>
         <select className="inp max-w-60" aria-label="Project" value={projectId ?? ''} onChange={(e) => { setProjectId(e.target.value); setSel(null); }}>
           {projects.data.map((p) => <option key={p.id} value={p.id}>{p.isDemo ? '[DEMO] ' : ''}{p.name}</option>)}
         </select>
         {project?.isDemo && <span className="chip text-warn" title="Sample data, isolated from real projects">DEMO DATA</span>}
-        <span className="chip" title="Currently active mode">◐ {activeMode ? activeMode.name : 'no active mode'}</span>
+        <span className="chip project-mode-indicator" title="Project default mode. Individual conversations have their own workstream focus.">◐ {activeMode ? activeMode.name : 'Automatic modes'}</span>
         <button className="chip cursor-pointer" onClick={() => setPage('integrations')} title="Open integration settings">
-          Codex: {integ.data ? (integ.data.status === 'connected' ? '● connected' : integ.data.status === 'disconnected' ? '○ disconnected' : '⛔ unavailable') : '…'}
+          Codex: {integ.data ? (integ.data.status === 'connected' ? '● detected' : integ.data.status === 'disconnected' ? '○ disconnected' : '⛔ unavailable') : '…'}
         </button>
         <span className={`chip ${live === 'live' ? 'text-good' : 'text-warn'}`} title="Connection to the local ContextGraph server's live event stream">{live === 'live' ? '● live updates' : live === 'connecting' ? '… connecting' : '⚠ reconnecting'}</span>
         {lastLive && lastLive.id !== 0 && <span className="text-[11px] text-muted hidden xl:inline" aria-live="polite">last: {lastLive.type}{lastLive.source !== 'user' ? ` (${lastLive.source})` : ''}</span>}
-        <div className="ml-auto flex gap-1">
+        <div className="header-actions ml-auto flex gap-1">
           <button className="btn" onClick={() => setChat(!chat)} aria-pressed={chat}>💬 Managed chat</button>
           <button className="btn" onClick={() => setPage('integrations')}>Integrations</button>
           <button className="btn" onClick={() => setPage('settings')}>Settings</button>
@@ -123,7 +131,7 @@ export default function App() {
         </div>
       </header>
       <div className="flex-1 flex min-h-0">
-        <nav className="w-48 shrink-0 border-r border-line bg-panel p-2 overflow-auto" aria-label="Main">
+        <nav className={`app-navigation w-48 shrink-0 border-r border-line bg-panel p-2 overflow-auto ${navOpen ? 'is-open' : ''}`} aria-label="Main" onClick={(e) => { if ((e.target as Element).closest('button')) setNavOpen(false); }}>
           <button className={`w-full text-left px-2 py-1 rounded ${page === 'projects' ? 'bg-panel2 font-semibold' : 'hover:bg-panel2'}`} onClick={() => setPage('projects')}>▤ Projects</button>
           <div className="h-1" />
           {NAV.map((n) => (
@@ -140,7 +148,8 @@ export default function App() {
           ))}
           {!modeList.length && <div className="px-2 text-muted text-[12px]">None yet</div>}
         </nav>
-        <main className="flex-1 min-w-0 overflow-auto relative">
+        <main id="workspace-main" tabIndex={-1} className="flex-1 min-w-0 overflow-auto relative">
+          {page === 'requests' && <RequestsPage {...pageProps} modes={modeList} replayGuide={() => setGuideOpen(true)} />}
           {page === 'graph' && <GraphPage {...pageProps} modes={modeList} sel={sel} sessionId={graphSessionId} setSessionId={setGraphSessionId} />}
           {page === 'unfinished' && <UnfinishedPage {...pageProps} />}
           {page === 'sessions' && <SessionsPage {...pageProps} />}
@@ -151,18 +160,18 @@ export default function App() {
           {page === 'context' && <ContextPage {...pageProps} request={ctxReq} managedSessions={() => setChat(true)} />}
           {page === 'integrations' && <IntegrationsPage projectId={projectId} version={version} refresh={bump} />}
           {page === 'settings' && <SettingsPage projectId={projectId} theme={theme} setTheme={setTheme} refresh={bump} />}
-          {page === 'help' && <HelpPage />}
-          {page === 'projects' && <ProjectsPage projects={projects.data} current={projectId} pick={(id) => { setProjectId(id); setSel(null); setPage('graph'); }} refresh={bump} />}
+          {page === 'help' && <HelpPage replayGuide={() => setGuideOpen(true)} />}
+          {page === 'projects' && <ProjectsPage projects={projects.data} current={projectId} pick={(id) => { setProjectId(id); setSel(null); setPage('requests'); }} refresh={bump} />}
         </main>
         {showPanel && (
-          <aside className="w-[380px] shrink-0 border-l border-line bg-panel overflow-auto" aria-label="Selection details">
+          <aside className="selection-details w-[380px] shrink-0 border-l border-line bg-panel overflow-auto" aria-label="Selection details">
             <div className="flex justify-end p-1"><button className="btn" aria-label="Close details" onClick={() => setSel(null)}>✕</button></div>
             <DetailPanel type={sel!.type} id={sel!.id} ctx={{ projectId: projectId!, modes: modeList, refresh: bump, openContext, select, goto }} key={sel!.type + sel!.id + version} />
           </aside>
         )}
         {chat && <ManagedChat projectId={projectId!} version={version} integ={integ.data} bus={streamBus} close={() => setChat(false)} refresh={bump} />}
       </div>
-    </div>
+    </div>{guideOpen && <GuidedTour close={closeGuide} />}</>
   );
 }
 
@@ -200,12 +209,8 @@ function GraphPage(p: { projectId: string; version: number; modes: any[]; sel: {
             {statuses.length > 0 && <button className="btn" onClick={() => setStatuses([])}>Clear</button>}
           </div>
         </details>
-        <label>From <input className="inp" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label>To <input className="inp" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <input className="inp w-40" type="search" aria-label="Search graph" placeholder="Search nodes…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <label className="flex gap-1"><input type="checkbox" checked={focus} onChange={(e) => setFocus(e.target.checked)} disabled={!p.sel} />Focus selection</label>
-        <label className="flex gap-1"><input type="checkbox" checked={showRel} onChange={(e) => setShowRel(e.target.checked)} />Relationships</label>
-        <label className="flex gap-1"><input type="checkbox" checked={suggested} onChange={(e) => setSuggested(e.target.checked)} />Suggested links</label>
+        <details className="relative graph-display-options"><summary className="btn cursor-pointer list-none">Display & dates ▾</summary><div className="absolute right-0 z-20 card p-3 grid gap-3 mt-1 w-60"><label className="grid gap-1">From <input className="inp" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className="grid gap-1">To <input className="inp" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label><label className="flex gap-2"><input type="checkbox" checked={focus} onChange={(e) => setFocus(e.target.checked)} disabled={!p.sel} />Focus selection</label><label className="flex gap-2"><input type="checkbox" checked={showRel} onChange={(e) => setShowRel(e.target.checked)} />Relationships</label><label className="flex gap-2"><input type="checkbox" checked={suggested} onChange={(e) => setSuggested(e.target.checked)} />Suggested links</label></div></details>
         {selNode?.type === 'mode' && <button className="btn" onClick={() => setCollapsed(collapsed.includes(selNode.entityId) ? collapsed.filter((x) => x !== selNode.entityId) : [...collapsed, selNode.entityId])}>{collapsed.includes(selNode.entityId) ? 'Expand' : 'Collapse'} “{selNode.label}”</button>}
         {collapsed.length > 0 && <button className="btn" onClick={() => setCollapsed([])}>Expand all</button>}
       </div>
@@ -320,8 +325,8 @@ function Onboarding({ done, theme, setTheme }: { done: (id: string) => void; the
         {step === 5 && (
           <>
             <h2 className="text-lg font-semibold">All set</h2>
-            <p className="text-muted my-2">Open the map. The Help page contains the full user manual, including what is live versus imported and the current limitations.</p>
-            <button className="btn btn-primary" onClick={() => done(projectId!)}>Open the map</button>
+            <p className="text-muted my-2">Your workspace starts with requested outcomes and unfinished work. A short interactive guide explains modes, evidence and how to continue.</p>
+            <button className="btn btn-primary" onClick={() => done(projectId!)}>Open the workspace</button>
           </>
         )}
       </div>

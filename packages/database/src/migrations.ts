@@ -297,4 +297,73 @@ CREATE VIRTUAL TABLE search_index USING fts5(
     sql: `ALTER TABLE import_cursors ADD COLUMN byte_offset INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE import_cursors ADD COLUMN stream_kind TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    version: 3,
+    sql: `
+CREATE TABLE prompt_requests (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL UNIQUE REFERENCES conversation_events(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_requests_project ON prompt_requests(project_id, created_at);
+CREATE TABLE request_requirements (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL REFERENCES prompt_requests(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  original_text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested',
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  mode_ids TEXT NOT NULL DEFAULT '[]',
+  evidence TEXT NOT NULL DEFAULT '[]',
+  method TEXT NOT NULL,
+  corrected INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  UNIQUE(request_id, ordinal)
+);
+CREATE INDEX idx_requirement_task ON request_requirements(task_id);
+CREATE TABLE requirement_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  requirement_id TEXT NOT NULL REFERENCES request_requirements(id) ON DELETE CASCADE,
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  note TEXT NOT NULL,
+  evidence TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE session_workstreams (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  mode_id TEXT NOT NULL REFERENCES modes(id) ON DELETE CASCADE,
+  branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  is_active INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE(session_id, mode_id)
+);
+ALTER TABLE branches ADD COLUMN alternative_group TEXT;
+ALTER TABLE checkpoints ADD COLUMN snapshot TEXT;
+-- Preserve existing source events and task records. Seed a conservative ledger for already imported work.
+INSERT INTO prompt_requests (id, project_id, session_id, event_id, title, created_at)
+SELECT 'req_' || e.id, s.project_id, s.id, e.id, substr(e.content,1,120), e.ts
+FROM conversation_events e JOIN sessions s ON s.id=e.session_id
+WHERE e.role='user' AND s.project_id IS NOT NULL
+AND EXISTS (SELECT 1 FROM tasks t WHERE t.origin_event_id=e.id)
+AND COALESCE(json_extract(s.metadata,'$.source.subagent.other'),'') != 'guardian';
+INSERT INTO request_requirements (id,request_id,ordinal,text,original_text,status,task_id,mode_ids,evidence,method,updated_at)
+SELECT 'rqi_' || t.id, 'req_' || t.origin_event_id,
+ row_number() OVER (PARTITION BY t.origin_event_id ORDER BY t.created_at,t.id),
+ t.title, CASE WHEN t.description='' THEN t.title ELSE t.description END,
+ CASE WHEN t.status IN ('verified','completed') AND json_array_length(t.evidence)>0 THEN 'verified'
+      WHEN t.status IN ('verified','completed','implemented') THEN 'implemented'
+      WHEN t.status='blocked' THEN 'blocked' WHEN t.status='abandoned' THEN 'cancelled'
+      WHEN t.status='in_progress' THEN 'in_progress' ELSE 'requested' END,
+ t.id, COALESCE((SELECT json_group_array(l.mode_id) FROM mode_links l WHERE l.entity_type='task' AND l.entity_id=t.id AND l.removed=0),'[]'),
+ t.evidence, t.method, t.updated_at
+FROM tasks t JOIN prompt_requests r ON r.event_id=t.origin_event_id;
+`,
+  },
 ];

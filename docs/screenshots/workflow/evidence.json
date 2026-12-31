@@ -1,0 +1,108 @@
+{
+  "contract": "docs/WORKFLOW_DESIGN.md and apps/web/design-contract.json",
+  "targetViewports": [
+    "1440x900",
+    "390x844"
+  ],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Guide focus remained in dialog, Escape closed it, controls have accessible labels, verified state includes text and icon; reduced motion preference enabled. No formal audit."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Rendered at 1440x900 and 390x844; narrow document checked for horizontal overflow and continuation action availability."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Delayed request response displayed stable loading feedback."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Empty synthetic project offered Connect an agent and labelled example."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "Synthetic 503 showed specific error and recovered through Retry."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Seven verified, one claimed, one blocked and one unstarted remained distinct."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "Evidence-backed manual review changed original request from70 to80 percent."
+    },
+    "permission": {
+      "status": "pass",
+      "evidence": "Empty state directs user to explicit agent integration; no configuration writes performed."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1440x900",
+      "artifact": "guide-desktop.png",
+      "observation": "guide desktop"
+    },
+    {
+      "viewport": "1440x900",
+      "artifact": "requests-desktop.png",
+      "observation": "requests desktop"
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "requests-mobile.png",
+      "observation": "requests mobile"
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "guide-mobile.png",
+      "observation": "guide mobile"
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "empty-mobile.png",
+      "observation": "empty mobile"
+    },
+    {
+      "viewport": "1440x900",
+      "artifact": "loading-desktop.png",
+      "observation": "loading desktop"
+    },
+    {
+      "viewport": "1440x900",
+      "artifact": "error-desktop.png",
+      "observation": "error desktop"
+    }
+  ],
+  "results": [
+    {
+      "name": "first-use interactive guide is labelled, keyboard operable and demonstrates 70 to 80 percent",
+      "ok": true
+    },
+    {
+      "name": "original ten-item request stays 70 percent verified through a business detour",
+      "ok": true
+    },
+    {
+      "name": "source evidence is inspectable and verification requires a note",
+      "ok": true
+    },
+    {
+      "name": "narrow layout preserves request actions without horizontal overflow",
+      "ok": true
+    },
+    {
+      "name": "guide dismissal persists and empty state offers a connection path",
+      "ok": true
+    },
+    {
+      "name": "loading and recoverable API failure have visible feedback",
+      "ok": true
+    },
+    {
+      "name": "no unexpected page errors",
+      "ok": true
+    }
+  ]
+}

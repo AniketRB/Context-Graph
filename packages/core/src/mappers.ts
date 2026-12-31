@@ -98,6 +98,7 @@ export const mapCheckpoint = (r: Row, modeIds: string[] = []): Checkpoint => ({
   provenance: r.provenance,
   createdAt: r.created_at,
   modeIds,
+  snapshot: parseJson(r.snapshot, null),
 });
 
 export const mapDecision = (r: Row, modeIds: string[] = []): Decision => ({

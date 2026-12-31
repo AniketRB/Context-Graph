@@ -1,6 +1,6 @@
 {
   "name": "contextgraph",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Local-first, intent-aware visual workflow graph for AI agent conversations.",
   "license": "UNLICENSED",
@@ -18,12 +18,16 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @contextgraph/web typecheck",
     "lint": "node scripts/lint.mjs",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e/run-e2e.mjs",
+    "test:e2e": "node tests/e2e/run-e2e.mjs && node --import tsx tests/e2e/workflow-e2e.mjs",
+    "test:workflow-ui": "node --import tsx tests/e2e/workflow-e2e.mjs",
     "demo:seed": "tsx scripts/seed-demo.ts",
     "perf": "tsx scripts/perf.ts",
     "db:path": "tsx scripts/db-path.ts",
     "local:connect": "tsx scripts/connect-local.ts",
-    "local:start": "node scripts/start-local.mjs"
+    "local:start": "node scripts/start-local.mjs",
+    "desktop:build": "pnpm --filter @contextgraph/desktop dist",
+    "desktop:prepare": "pnpm --filter @contextgraph/desktop prepare:runtime",
+    "desktop:smoke": "node scripts/smoke-desktop.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

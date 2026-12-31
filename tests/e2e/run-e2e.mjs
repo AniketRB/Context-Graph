@@ -58,7 +58,9 @@ await step('onboarding is shown with no projects; Codex absence is reported hone
   await page.getByRole('button', { name: /Next \/ skip/ }).click(); // → import
   await page.getByText('Import Codex history').waitFor();
   await page.getByRole('button', { name: /Next \/ skip/ }).click();
-  await page.getByRole('button', { name: 'Open the map' }).click();
+  await page.getByRole('button', { name: 'Open the workspace' }).click();
+  await page.getByTestId('guided-tour').getByRole('button', { name: 'Skip tour' }).click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
   await page.getByRole('toolbar', { name: 'Graph controls' }).waitFor();
 });
 
@@ -99,7 +101,7 @@ await step('multi-intent + divergence via the real API analyzer; original object
   await page.getByRole('button', { name: /Unfinished work/ }).first().click();
   await page.getByTestId('unfinished-item').first().waitFor();
   const text = await page.getByTestId('unfinished-item').allInnerTexts();
-  assert(text.some((t) => /dashboard layout/i.test(t) && /paused/.test(t)), 'dashboard objective must remain, paused');
+  assert(text.some((t) => /dashboard layout/i.test(t)), 'dashboard objective must remain unfinished through a detour');
   assert(text.some((t) => /Originated from prompt/.test(t)), 'origin excerpt shown');
   await page.screenshot({ path: join(out, 'e2e-unfinished.png') });
 });
@@ -155,7 +157,7 @@ await step('checkpoint → three alternatives → compare → select; none delet
   await page.getByTestId('branch-row').filter({ hasText: 'Approach B' }).getByRole('button', { name: 'Select preferred' }).click();
   await page.getByText('✔ selected').waitFor();
   const branches = await (await fetch(`${base}/api/projects/${(await (await fetch(`${base}/api/projects`)).json()).find((p) => !p.isDemo).id}/branches`)).json();
-  assert(branches.length === 3 && branches.filter((b) => b.status === 'archived').length === 2, 'two archived, none deleted');
+  assert(branches.length === 3 && branches.filter((b) => b.status === 'selected').length === 1, 'one selected, none deleted');
 });
 
 await step('history search by keyword/date/mode and context package preview + copy/download controls', async () => {

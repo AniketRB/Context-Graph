@@ -6,8 +6,9 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const problems = [];
 const walk = (d) => {
   for (const n of readdirSync(d)) {
-    if (['node_modules', 'dist', '.git', '.data', 'test-results'].includes(n)) continue;
+    if (['node_modules', 'dist', '.git', '.data', '.local-data', '.demo-data', '.desktop-runtime', '.desktop-cache', 'release', 'test-results'].includes(n)) continue;
     const p = join(d, n);
+    if (p === join(root, 'apps/desktop/stage')) continue; // generated third-party bundles
     if (statSync(p).isDirectory()) walk(p);
     else if (/\.(ts|tsx|mjs)$/.test(n) && p !== join(root, 'scripts/lint.mjs')) check(p, readFileSync(p, 'utf8'));
   }

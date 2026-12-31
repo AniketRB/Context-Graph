@@ -8,7 +8,7 @@ export interface PageProps {
   version: number;
   refresh: () => void;
   select: (type: string, id: string) => void;
-  openContext: (o: { taskId?: string; modeId?: string; checkpointId?: string; from?: string; to?: string }) => void;
+  openContext: (o: { taskId?: string; modeId?: string; checkpointId?: string; sessionId?: string; branchId?: string; requestId?: string; from?: string; to?: string }) => void;
   goto: (page: string) => void;
   openSessionGraph: (id: string) => void;
 }
@@ -332,7 +332,7 @@ export function HistoryPage(p: PageProps & { modes: any[] }) {
 }
 
 // ───────────────────────────── Context preview ─────────────────────────────
-export function ContextPage(p: PageProps & { request: { taskId?: string; modeId?: string; checkpointId?: string; from?: string; to?: string } | null; managedSessions: () => void }) {
+export function ContextPage(p: PageProps & { request: { taskId?: string; modeId?: string; checkpointId?: string; sessionId?: string; branchId?: string; requestId?: string; from?: string; to?: string } | null; managedSessions: () => void }) {
   const [pkg, setPkg] = useState<any>(null);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
@@ -559,12 +559,12 @@ export function ProjectsPage(p: { projects: any[]; current: string | null; pick:
 }
 
 // ───────────────────────────── Help ─────────────────────────────
-export function HelpPage() {
+export function HelpPage({ replayGuide }: { replayGuide: () => void }) {
   const [doc, setDoc] = useState('USER_MANUAL');
   const { data, error, reload } = useAsync(() => api<any>(`/api/docs/${doc}`), [doc]);
   return (
     <div className="p-4 max-w-4xl">
-      <H right={<select className="inp" aria-label="Document" value={doc} onChange={(e) => setDoc(e.target.value)}>{['USER_MANUAL', 'KNOWN_LIMITATIONS', 'INTEGRATION', 'ARCHITECTURE', 'DATA_MODEL', 'INSTALLATION'].map((d) => <option key={d} value={d}>{d.replace('_', ' ').toLowerCase()}</option>)}</select>}>Help</H>
+      <H right={<><button className="btn" onClick={replayGuide}>Replay guided tour</button><select className="inp" aria-label="Document" value={doc} onChange={(e) => setDoc(e.target.value)}>{['USER_MANUAL', 'KNOWN_LIMITATIONS', 'INTEGRATION', 'ARCHITECTURE', 'DATA_MODEL', 'INSTALLATION'].map((d) => <option key={d} value={d}>{d.replace('_', ' ').toLowerCase()}</option>)}</select></>}>Help</H>
       {error && <ErrorBox error={error} onRetry={reload} />}
       {data && <div className="card p-4" data-testid="help-doc"><Markdown md={data.markdown} /></div>}
     </div>

@@ -12,7 +12,7 @@ Current positioning: **local alpha for Codex conversation workflows**. Do not la
 
 ## Before a public alpha
 
-- Select an open-source license and add its LICENSE file. `UNLICENSED` does not grant an open-source license.
+- Keep the owner's selected UNLICENSED status explicit. Source publication is permitted by the owner, but it does not grant an open-source reuse license.
 - Finish and record real-machine smoke checks. Keep protocol-stub tests clearly labelled.
 - Publish only the clean source snapshot. Private imported data belongs outside the published tree.
 - Add contribution and security-reporting instructions with real maintainer contacts.

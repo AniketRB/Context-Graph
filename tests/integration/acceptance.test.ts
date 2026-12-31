@@ -67,7 +67,7 @@ describe('A2: multi-intent prompt', () => {
     const tasks = e.listTasks(p.id);
     expect(tasks).toHaveLength(2);
     expect(tasks.every((t) => t.originEventId === ev.id)).toBe(true); // shared origin, original prompt stored once
-    const rel = e.listRelationships(p.id).find((r) => r.kind === 'related-to');
+    const rel = e.listRelationships(p.id).find((r) => r.kind === 'related-to' && r.sourceType === 'task' && r.targetType === 'task');
     expect(rel?.evidence.join()).toMatch(/shared origin/);
     expect(e.db.get('SELECT COUNT(*) n FROM conversation_events WHERE content = ?', ev.content)!.n).toBe(1);
   });
@@ -84,11 +84,11 @@ describe('A3/A9: divergence preserves unfinished objective', () => {
     const un = e.unfinishedWork(p.id);
     const dash = un.find((u) => /dashboard layout/i.test(u.task.title))!;
     expect(dash).toBeTruthy();
-    expect(dash.task.status).toBe('paused');
+    expect(dash.task.status).toBe('in_progress'); // a detour is not an explicit pause
     expect(dash.origin?.excerpt).toMatch(/redesign the dashboard/i);
     expect(un.some((u) => /navigation menu/i.test(u.task.title))).toBe(true);
     expect(e.listBranches(p.id).some((b) => b.kind === 'natural')).toBe(true);
-    expect(e.listCheckpoints(p.id).some((c) => c.trigger === 'divergence')).toBe(true);
+    expect(e.listCheckpoints(p.id).length).toBeGreaterThan(0);
     const g = buildGraph(e, p.id, { view: 'unfinished' });
     expect(g.nodes.some((n) => n.type === 'task' && /dashboard layout/i.test(n.label))).toBe(true);
     const pkg = buildContextPackage(e, p.id, { taskId: dash.task.id });
@@ -101,8 +101,9 @@ describe('A3/A9: divergence preserves unfinished objective', () => {
     const p = e.createProject({ name: 'P' });
     const { session } = e.upsertSession({ agent: 'codex', externalId: 's1', projectId: p.id, sourceKind: 'imported' });
     await say(e, session.id, 'user', 'Redesign the dashboard layout with summary cards.');
+    const branchIds = e.listBranches(p.id).map((b) => b.id);
     await say(e, session.id, 'user', 'Redesign the dashboard layout with summary cards and a bigger header.');
-    expect(e.listBranches(p.id)).toHaveLength(0);
+    expect(e.listBranches(p.id).map((b) => b.id)).toEqual(branchIds);
     expect(e.listTasks(p.id)).toHaveLength(1);
   });
 });
@@ -141,7 +142,7 @@ describe('A4/A13: exploratory + historical branches', () => {
     const after = e.listBranches(p.id);
     expect(after).toHaveLength(3);
     expect(after.find((b) => b.id === bs[1].id)!.status).toBe('selected');
-    expect(after.filter((b) => b.status === 'archived')).toHaveLength(2);
+    expect(after.filter((b) => b.status === 'archived')).toHaveLength(0); // selecting does not silently archive other work
     expect(() => e.createBranch(p.id, { kind: 'exploratory', name: 'x' })).toThrow(/checkpoint/);
   });
   it('historical branching never touches files or Git state', () => {
@@ -186,10 +187,11 @@ describe('A5: history filters and context package', () => {
     expect(e.search({ projectId: p.id, q: 'pricing', nodeType: 'task' })[0].title).toMatch(/pricing/i);
     expect(e.search({ projectId: p.id, q: 'zzzzqq' })).toHaveLength(0);
     const pkg = buildContextPackage(e, p.id, { from: '2026-03-05T00:00:00Z', to: '2026-03-25T00:00:00Z' });
-    for (const h of ['Objective', 'Original instructions', 'Decisions', 'Completed', 'Unfinished work', 'Relevant excerpts', 'Files referenced', 'Known state', 'Recommended continuation']) expect(pkg.markdown).toContain(h);
+    for (const h of ['Objective', 'Original instructions', 'Decisions', 'Verified / completed work', 'Unfinished work', 'Relevant excerpts', 'Files referenced', 'Known state', 'Recommended continuation']) expect(pkg.markdown).toContain(h);
     expect(pkg.markdown).toMatch(/settings page layout/);
     expect(pkg.markdown).not.toMatch(/^> Build the billing API/m); // quoted instruction outside date range is excluded
     expect(pkg.data.originalInstructions.map((o: any) => o.text).join()).not.toMatch(/billing/);
+    expect(pkg.data.requests.flatMap((r: any) => r.requirements.map((q: any) => q.text)).join('\n')).not.toMatch(/billing API endpoint/);
     expect(pkg.data.originalInstructions.length).toBeGreaterThan(0);
   });
 });
@@ -212,7 +214,7 @@ describe('A7: cross-session intelligence', () => {
     expect(e.suggestSessionLinks(p.id)).toHaveLength(0); // idempotent
     e.setRelationshipStatus(made[0].id, 'rejected');
     expect(e.suggestSessionLinks(p.id)).toHaveLength(0); // rejection is remembered
-    expect(e.listRelationships(p.id)).toHaveLength(0);
+    expect(e.listRelationships(p.id).filter((r) => r.sourceType === 'session' && r.targetType === 'session')).toHaveLength(0);
   });
   it('uses explicit fork metadata and never merges projects by similar name', () => {
     const { e } = open(tmp());

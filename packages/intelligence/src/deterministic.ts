@@ -52,7 +52,7 @@ export function segment(text: string): string[] {
   const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1');
   const sentences = clean
     .split(/(?<=[.!?])\s+|\n+|;\s*/)
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, ''))
     .filter((s) => s.length > 2);
   const out: string[] = [];
   const verbAlt = ACTION_VERBS.map(escapeRe).join('|');
@@ -145,9 +145,11 @@ export function taskTitleFrom(seg: string): string | null {
 export function analyzeDeterministic(text: string, role: 'user' | 'assistant', ctx: AnalysisContext): Analysis {
   const declared = role === 'user' ? detectDeclaredModes(text) : [];
   const segs = role === 'user' ? segment(text) : [];
+  const listed = new Set([...text.matchAll(/^\s*(?:[-*+]\s+|\d+[.)]\s+)(.+)$/gm)].map((m) => m[1].trim().replace(/[.!?]+$/, '')));
   const segments: SegmentAnalysis[] = segs.map((s) => {
     const modes = classifySegment(s, ctx);
-    const title = taskTitleFrom(s);
+    const explicitRequirement = listed.has(s.replace(/[.!?]+$/, '')) || /\b(?:must|should|needs? to|has to)\s+(?:be|have|include|support|allow|provide)\b/i.test(s) || /^(?:(?:can|could|would) you\s+)?(?:explain|summari[sz]e|assess|calculate|do (?:some )?(?:business|market|competitor) analysis)\b/i.test(s);
+    const title = taskTitleFrom(s) ?? (explicitRequirement ? s.slice(0, 120) : null);
     return { text: s, modes, taskTitle: title, isTask: !!title };
   });
   // A declaration-only sentence ("We are now in UI mode.") is not itself a task.

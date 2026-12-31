@@ -8,4 +8,4 @@
 
 **Workflow.** `pnpm typecheck && pnpm lint && pnpm test`; for UI/MCP/server changes also `pnpm build && pnpm test:e2e`. Update `docs/DEVELOPMENT_LOG.md`, `docs/TEST_REPORT.md` (only with real results) and `docs/KNOWN_LIMITATIONS.md`. Never commit secrets, `.env` or database files; never push or publish without the owner's permission.
 
-**Licences.** Repository is private (`UNLICENSED`). Dependency licences: MIT, ISC, BSD, Apache-2.0 (typescript, playwright), BlueOak-1.0.0, MPL-2.0 (lightningcss, a Tailwind build-time dependency, unmodified). Re-check with `pnpm licenses list`.
+**Licences.** Source is published as `UNLICENSED` by the owner's choice; publication does not grant an open-source reuse licence. Keep executable artifacts in GitHub Releases, not Git history. Preserve bundled dependency notices. Dependency licences include MIT, ISC, BSD, Apache-2.0 (typescript, playwright), BlueOak-1.0.0, MPL-2.0 (lightningcss, a Tailwind build-time dependency, unmodified). Re-check with `pnpm licenses list`.

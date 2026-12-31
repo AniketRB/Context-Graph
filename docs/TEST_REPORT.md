@@ -1,5 +1,34 @@
 # Test report
 
+## Workflow and desktop update 0.2.0 — 2026-12-31
+
+Executed locally on Windows with Node 22.19.0, TypeScript 5.9.3, Vitest 3.2.7, Playwright 1.63.0 and installed Chrome. Test conversations were synthetic and stored in isolated temporary databases. Network sandbox restrictions initially prevented localhost connections; HTTP/browser checks were rerun with authorized local process access. They did not use the personal conversation database.
+
+| Check | Observed result |
+|---|---|
+| Server/packages/tests TypeScript | PASS, `tsc -p tsconfig.json --noEmit` |
+| Web TypeScript | PASS, `tsc -p apps/web/tsconfig.json --noEmit` |
+| Source lint | PASS |
+| Unit and integration tests | PASS, **55/55** in 6 files |
+| Pinned production web build | PASS, Vite **8.4.2**; JavaScript 649.72 kB, gzip 200.36 kB |
+| Existing browser regression suite | PASS, **13/13** |
+| New rendered workflow suite | PASS, **7/7**, viewports 1440x900 and 390x844 |
+| UI evidence record validator | PASS; rendered screenshots also inspected locally |
+| `git diff --check` | PASS |
+| Packaged Windows application | PASS, isolated-profile launch of `release/win-unpacked/ContextGraph.exe`; real welcome UI and health version 0.2.0 |
+| Packaged MCP | PASS, initialization reports 0.2.0 and exactly 17 tools |
+| Desktop renderer settings | PASS, Node integration disabled, context isolation and sandbox enabled; no renderer `require`/`process` |
+
+The new integration tests cover additive upgrade from a version-2 database, immutable source prompts, ten independent requested outcomes, seven verified outcomes retaining 70% through a business detour and re-analysis, evidence requirements, visible cancellation counts, generic completion claims, assistant suggestions, numbered/modal requests, session-specific workstreams, scoped historical context, alternative-group archiving and API validation. A separate protocol-stub regression exercises explicit managed-mode submission, persisted failure, and the distinction between submission and acknowledgement.
+
+The new browser checks cover labelled interactive demo data, tutorial keyboard focus and dismissal, a 70% to 80% example, the real synthetic ten-item request and evidence review, responsive reflow, visible continuation actions, empty/loading/error/retry states and unexpected page errors. Evidence is generated under ignored `test-results/workflow/`; selected synthetic screenshots are retained under `docs/screenshots/workflow/`.
+
+Desktop smoke used Electron 45.8.3 and a separate bundled Node 22.19.0 runtime verified against the official archive checksum. It loaded the actual packaged web UI, used a temporary database and deterministic analysis, and exercised the bundled MCP entry point. No personal history was imported. Selected smoke evidence and screenshot are in `docs/screenshots/workflow/`; raw output is in ignored `test-results/desktop/`. Runtime staging was checked for database files, environment files, transcripts and private data directories; none were included. Bundled dependency notices are retained.
+
+**Limits:** semantic extraction quality has not been measured against human-labelled real conversations. Verification notes are user-supplied evidence, not an independent code audit. Real Codex mode-delivery/prompt/approval/resume/fork behavior and Claude transcript capture are not established by protocol-stub and browser tests. The installer is unsigned; clean second-machine installation, Windows publisher signing, macOS packaging and a formal accessibility/security audit were not performed. Coverage was not measured. CI configuration is provided; a local result is not a claim that remote CI or a second machine passed.
+
+---
+
 ## Current local Windows revision — 2026-12-30
 
 Executed on Windows with Node 22.19.0, pnpm 10.28.0, Playwright 1.63.0 and the installed Chrome browser. These results apply to the local integration changes and supersede the original release's Windows/integration caveats below.

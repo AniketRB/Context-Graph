@@ -22,12 +22,21 @@ One **Engine** (`packages/core`) owns all behaviour; the HTTP server, the MCP se
 | `packages/adapters/codex` | Rollout parser/importer, App Server JSON-RPC client, detection and capability registry. |
 | `apps/server` | Fastify REST + SSE + static UI, Codex manager, demo seeder. |
 | `apps/web` | React + XYFlow (React Flow) + Tailwind UI. |
+| `apps/desktop` | Electron window and lifecycle, isolated loopback backend, packaged runtime and release configuration. |
 
 ## Intelligence
 
 Providers are tried in order: optional OpenAI-compatible LLM (local or external), then the **deterministic fallback** (always on). The deterministic provider is a lexicon/rule engine: it splits prompts into intent segments, scores mode keywords (evidence = matched keywords), detects declared modes ("we are now in X mode"), tasks (imperative verbs), decisions, blockers, completion claims and file paths. It is **not semantic understanding** and is labelled `deterministic` on every record. Results are cached by content hash (`analysis_cache`); only unanalyzed events are processed. User corrections (`mode_links.corrected=1`) always win over re-analysis.
 
-Divergence detection: when a prompt creates new tasks while the session's previous focus tasks are still open and unmentioned, the old tasks become `paused` (next action set), and—if there is subject overlap or a pivot phrase—a `derived-from` relationship, a checkpoint and a *natural* branch are created. Pure continuations match an existing open task by similarity instead and create nothing.
+Divergence detection preserves earlier unfinished tasks without inferring an explicit pause from a topic change. Subject overlap or pivot language can produce a suggested relationship and a natural branch. Session-scoped mode workstreams reuse project mode definitions while keeping conversation focus separate. Organization alone does not change native agent threads or source-code workspaces.
+
+## Requests and evidence
+
+`prompt_requests` references immutable user events. `request_requirements` stores stable derived outcomes independently of implementation subtasks; `requirement_history` records review changes and evidence. Verified completion uses in-scope requirements as its denominator, keeps cancellations visible, and treats reported implementation as outstanding verification. User corrections are retained through re-analysis.
+
+Checkpoint snapshots and session/mode/request-scoped context prevent unrelated current work from silently entering continuations. Older checkpoints without a complete snapshot remain distinguishable. Explicit mode delivery uses a supported managed Codex turn and records submission or failure; submission does not establish model compliance or control over a separate agent application.
+
+The desktop build bundles application entry points and web assets with a runtime, using isolated application data. It does not bundle personal history. The renderer has no Node integration, has context isolation and sandboxing enabled, and cannot navigate to arbitrary external pages. Read [DESKTOP.md](DESKTOP.md) and the test report for build and validation details.
 
 ## Security model
 
@@ -38,4 +47,4 @@ Loopback bind by default (warning otherwise); `Host` header allowlist (DNS-rebin
 - **`node:sqlite` instead of Drizzle + better-sqlite3**: zero native build step makes installation reliable; migrations are plain versioned SQL. Requires Node ≥ 22.13 (experimental warning suppressed).
 - **Fewer packages** than the suggested layout (no separate `graph`, `checkpoints`, `context` packages): they are cohesive parts of the engine and splitting them would add indirection without benefit at MVP size.
 - **Playwright E2E is a Node script**, not `@playwright/test`, to keep dependencies small.
-- **Tauri packaging** not done (optional in spec).
+- **Electron desktop packaging** supplies the existing web application and a bundled backend/runtime, rather than rewriting the UI in a second framework.

@@ -25,6 +25,8 @@ import {
   type SourceKind,
   type TaskStatus,
   type WorkflowEventType,
+  type PromptRequest,
+  type RequirementStatus,
 } from '@contextgraph/shared';
 import { mapBranch, mapCheckpoint, mapDecision, mapEvent, mapMode, mapPackage, mapProject, mapRelationship, mapSession, mapTask } from './mappers.ts';
 
@@ -313,12 +315,114 @@ export class Engine {
     this.db.run('UPDATE sessions SET metadata = ? WHERE id = ?', m, sessionId);
   }
 
+  // Requests retain original scope independently of how tasks are split, paused or continued.
+  listRequests(projectId: string, sessionId?: string): PromptRequest[] {
+    this.getProject(projectId);
+    if (sessionId && this.getSession(sessionId).projectId !== projectId) throw new EngineError('forbidden', 'Session belongs to a different project');
+    const rows = this.db.all(`SELECT r.*, e.content FROM prompt_requests r JOIN conversation_events e ON e.id=r.event_id JOIN sessions s ON s.id=r.session_id WHERE r.project_id=? AND ${visibleSessionSql('s')} ${sessionId ? 'AND r.session_id=?' : ''} ORDER BY r.created_at DESC`, ...[projectId, ...(sessionId ? [sessionId] : [])]);
+    return rows.map((r) => {
+      const requirements = this.db.all('SELECT * FROM request_requirements WHERE request_id=? ORDER BY ordinal', r.id).map((q) => ({ id: q.id, text: q.text, originalText: q.original_text, status: q.status as RequirementStatus, taskId: q.task_id as string | null, modeIds: parseJson<string[]>(q.mode_ids, []), evidence: parseJson<string[]>(q.evidence, []), method: q.method, corrected: !!q.corrected }));
+      const count = (status: RequirementStatus) => requirements.filter((q) => q.status === status).length;
+      const cancelled = count('cancelled');
+      const total = requirements.length - cancelled;
+      const verified = count('verified');
+      return { id: r.id, projectId: r.project_id, sessionId: r.session_id, eventId: r.event_id, title: r.title, originalText: r.content, sourceText: r.content, createdAt: r.created_at, requirements,
+        summary: { total, originalTotal: requirements.length, verified, implemented: count('implemented'), blocked: count('blocked'), cancelled, remaining: total - verified, percent: total ? Math.round(verified / total * 100) : null } };
+    });
+  }
+
+  private captureRequirement(projectId: string, sessionId: string, ev: any, text: string, ordinal: number, taskId: string, modeIds: string[], method: AnalysisMethod) {
+    const requestId = `req_${ev.id}`;
+    const r = this.db.run('INSERT OR IGNORE INTO prompt_requests (id,project_id,session_id,event_id,title,created_at) VALUES (?,?,?,?,?,?)', requestId, projectId, sessionId, ev.id, String(ev.content).slice(0, 120), ev.ts);
+    const id = `rqi_${ev.id}_${ordinal}`;
+    this.db.run('INSERT OR IGNORE INTO request_requirements (id,request_id,ordinal,text,original_text,status,task_id,mode_ids,evidence,method,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, requestId, ordinal, text, text, 'requested', taskId, modeIds, [], method, ev.ts);
+    if (r.changes) this.emit('request.created', projectId, 'request', requestId, { sessionId, eventId: ev.id }, ev.source);
+  }
+
+  requirementHistory(id: string) {
+    if (!this.db.get('SELECT id FROM request_requirements WHERE id=?', id)) throw new EngineError('not_found', 'Requirement not found');
+    return this.db.all('SELECT * FROM requirement_history WHERE requirement_id=? ORDER BY id', id).map((r) => ({ from: r.from_status, to: r.to_status, note: r.note, evidence: parseJson<string[]>(r.evidence, []), source: r.source, at: r.created_at }));
+  }
+
+  updateRequirement(id: string, patch: { status?: RequirementStatus; text?: string; evidence?: string[]; note?: string }, source: SourceKind = 'user') {
+    const q = this.db.get('SELECT q.*, r.project_id FROM request_requirements q JOIN prompt_requests r ON r.id=q.request_id WHERE q.id=?', id);
+    if (!q) throw new EngineError('not_found', 'Requirement not found');
+    const evidence = [...new Set([...parseJson<string[]>(q.evidence, []), ...(patch.evidence ?? []).map((x) => x.trim()).filter(Boolean)])];
+    if (patch.status === 'verified' && !evidence.length) throw new EngineError('invalid', 'Supply verification evidence or describe your explicit user confirmation.');
+    const status = patch.status ?? q.status;
+    if (!['requested','in_progress','implemented','verified','blocked','deferred','cancelled'].includes(status)) throw new EngineError('invalid', 'Unknown requirement status');
+    this.db.tx(() => {
+      this.db.run('UPDATE request_requirements SET text=?, status=?, evidence=?, corrected=1, updated_at=? WHERE id=?', patch.text?.trim() || q.text, status, evidence, now(), id);
+      this.db.run('INSERT INTO requirement_history (requirement_id,from_status,to_status,note,evidence,source,created_at) VALUES (?,?,?,?,?,?,?)', id, q.status, status, patch.note ?? 'Explicit user review (evidence is user supplied)', patch.evidence ?? [], source, now());
+      if (q.task_id && patch.status) {
+        const taskStatus: Record<string, TaskStatus> = { requested:'identified',in_progress:'in_progress',implemented:'implemented',verified:'verified',blocked:'blocked',deferred:'paused',cancelled:'abandoned' };
+        this.setTaskStatus(q.task_id, taskStatus[status], patch.note ?? 'User reviewed requirement', evidence, source);
+      }
+      this.emit('requirement.updated', q.project_id, 'requirement', id, { status, corrected: true }, source);
+    });
+    return this.listRequests(q.project_id).find((r) => r.id === q.request_id)!;
+  }
+
+  addRequirement(requestId: string, text: string, source: SourceKind = 'user') {
+    const request = this.db.get('SELECT * FROM prompt_requests WHERE id=?', requestId);
+    if (!request) throw new EngineError('not_found', 'Request not found');
+    if (!text.trim()) throw new EngineError('invalid', 'Requirement text is required');
+    const id = newId('rqi');
+    this.db.tx(() => {
+      const ordinal = this.db.get('SELECT COALESCE(MAX(ordinal),0)+1 n FROM request_requirements WHERE request_id=?', requestId)!.n;
+      this.db.run('INSERT INTO request_requirements (id,request_id,ordinal,text,original_text,status,mode_ids,evidence,method,corrected,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, requestId, ordinal, text.trim(), text.trim(), 'requested', [], [], 'user', 1, now());
+      this.emit('requirement.updated', request.project_id, 'requirement', id, { added: true, requestId }, source);
+    });
+    return this.listRequests(request.project_id).find((r) => r.id === requestId)!;
+  }
+
+  async rebuildRequests(projectId: string, sessionId?: string) {
+    this.getProject(projectId);
+    if (sessionId && this.getSession(sessionId).projectId !== projectId) throw new EngineError('forbidden', 'Session belongs to a different project');
+    const rows = this.db.all(`SELECT e.*, s.project_id FROM conversation_events e JOIN sessions s ON s.id=e.session_id WHERE s.project_id=? AND e.role='user' AND ${visibleSessionSql('s')} ${sessionId ? 'AND s.id=?' : ''} AND NOT EXISTS (SELECT 1 FROM prompt_requests r WHERE r.event_id=e.id) ORDER BY e.ts,e.seq`, ...[projectId, ...(sessionId ? [sessionId] : [])]);
+    for (const ev of rows) {
+      // Re-analysis creates missing derived records only; source events are immutable.
+      await this.analyzeEvent(ev.id);
+    }
+    return { analyzed: rows.length, requests: this.listRequests(projectId, sessionId) };
+  }
+
+  getActiveMode(projectId: string, sessionId?: string) {
+    if (sessionId) {
+      if (this.getSession(sessionId).projectId !== projectId) throw new EngineError('forbidden', 'Session belongs to a different project');
+      const row = this.db.get('SELECT mode_id FROM session_workstreams WHERE session_id=? AND is_active=1', sessionId);
+      return row ? this.getMode(row.mode_id) : null;
+    }
+    return this.listModes(projectId).find((m) => m.isActive) ?? null;
+  }
+
+  listWorkstreams(sessionId: string) {
+    this.getSession(sessionId);
+    return this.db.all('SELECT * FROM session_workstreams WHERE session_id=? ORDER BY created_at,id', sessionId).map((r) => ({ id: r.id, sessionId: r.session_id, modeId: r.mode_id, branchId: r.branch_id, isActive: !!r.is_active, mode: this.getMode(r.mode_id), branch: this.getBranch(r.branch_id) }));
+  }
+
+  private ensureWorkstream(projectId: string, sessionId: string, modeId: string, source: SourceKind, eventId?: string) {
+    const existing = this.db.get('SELECT * FROM session_workstreams WHERE session_id=? AND mode_id=?', sessionId, modeId);
+    if (existing) return existing;
+    const mode = this.getMode(modeId);
+    if (mode.projectId !== projectId || this.getSession(sessionId).projectId !== projectId) throw new EngineError('forbidden', 'Workstream scope does not match project');
+    const previous = this.db.get('SELECT branch_id FROM session_workstreams WHERE session_id=? AND is_active=1', sessionId);
+    const cp = this.createCheckpoint(projectId, { title: `Start ${mode.name}`, sessionId, trigger: 'workstream', sourceEventIds: eventId ? [eventId] : [], modeIds: [modeId], provenance: 'workstream organization (does not route the agent)' }, source);
+    const branch = this.createBranch(projectId, { kind: 'natural', name: mode.name, fromCheckpointId: cp.id, continuation: 'none', description: 'Conversation workstream. Agent routing is a separate explicit action.' }, source);
+    const id = newId('wks');
+    this.db.run('INSERT INTO session_workstreams (id,session_id,mode_id,branch_id,is_active,created_at) VALUES (?,?,?,?,?,?)', id, sessionId, modeId, branch.id, !previous, now());
+    this.linkMode(modeId, 'branch', branch.id, 1, 'metadata', ['session-scoped workstream']);
+    if (previous) this.relate(projectId, 'branch', branch.id, 'branch', previous.branch_id, 'related-to', 0.6, 'deterministic', ['work in the same conversation; dependency not established'], 'suggested', source);
+    this.emit('workstream.created', projectId, 'branch', branch.id, { sessionId, modeId, routing: 'local-only' }, source);
+    return this.db.get('SELECT * FROM session_workstreams WHERE id=?', id)!;
+  }
+
   private applyUserAnalysis(projectId: string, sessionId: string, ev: any, a: Analysis) {
     const source: SourceKind = ev.source;
     const method = a.method as AnalysisMethod;
     const ts = ev.ts as string;
     // 1) Explicitly declared modes → activate (create if needed); mode switch → checkpoint.
-    const prevActive = this.db.get('SELECT id, name FROM modes WHERE project_id = ? AND is_active = 1', projectId);
+    const prevActive = this.getActiveMode(projectId, sessionId);
     let declaredModeId: string | null = null;
     for (const d of a.declaredModes) {
       const mode = this.resolveDeclaredMode(projectId, d.name, source);
@@ -326,11 +430,11 @@ export class Engine {
       this.linkMode(mode.id, 'event', ev.id, 0.95, 'explicit-declaration', [`declared: "${d.evidence}"`]);
     }
     if (declaredModeId && declaredModeId !== prevActive?.id) {
-      this.activateMode(projectId, declaredModeId, source);
+      this.activateMode(projectId, declaredModeId, source, sessionId);
       const m = this.getMode(declaredModeId);
       this.autoCheckpoint(projectId, sessionId, null, 'mode_switch', `Mode switch: ${prevActive?.name ?? 'none'} → ${m.name}`, [ev.id], source);
     }
-    const active = this.db.get('SELECT id, name FROM modes WHERE project_id = ? AND is_active = 1', projectId);
+    const active = this.getActiveMode(projectId, sessionId);
 
     // 2) Intents per segment, each associated with one or more modes (with confidence + evidence).
     const meta = this.sessionMeta(sessionId);
@@ -338,6 +442,7 @@ export class Engine {
     const touchedTasks: { id: string; created: boolean; title: string }[] = [];
     const intentIds: string[] = [];
     const eventModes = new Set<string>();
+    let requirementOrdinal = 0;
     for (const seg of a.segments) {
       const modeHits = seg.modes.filter((m) => m.confidence >= 0.5);
       if (!modeHits.length && !seg.isTask) continue;
@@ -350,7 +455,7 @@ export class Engine {
       );
       intentIds.push(intentId);
       const modeIds: string[] = [];
-      for (const mh of modeHits) {
+      for (const mh of seg.isTask || declaredModeId ? modeHits : []) {
         const mode = this.ensureMode(projectId, mh.slug, mh.name, source);
         this.linkMode(mode.id, 'intent', intentId, mh.confidence, method, mh.evidence);
         modeIds.push(mode.id);
@@ -365,21 +470,29 @@ export class Engine {
 
       // 3) Tasks: continue a matching open task or create a new one.
       if (seg.isTask && seg.taskTitle) {
-        const match = this.findMatchingOpenTask(projectId, seg.taskTitle);
+        const prior = this.db.get('SELECT q.task_id FROM request_requirements q JOIN prompt_requests r ON r.id=q.request_id WHERE r.event_id=? AND q.ordinal=?', ev.id, requirementOrdinal+1);
+        let match = prior?.task_id ? this.db.get('SELECT * FROM tasks WHERE id=?',prior.task_id) : this.findMatchingOpenTask(projectId, seg.taskTitle, sessionId);
+        // Separate items in one request never collapse into one task merely because their words overlap.
+        if (match && touchedTasks.some((t) => t.id===match!.id)) match = null;
+        const streams = modeIds.map((id) => this.ensureWorkstream(projectId, sessionId, id, source, ev.id));
+        let taskId: string;
         if (match) {
           this.db.run('INSERT OR IGNORE INTO task_sessions (task_id, session_id) VALUES (?,?)', match.id, sessionId);
           for (const m of modeIds) this.linkMode(m, 'task', match.id, 0.6, method, [`continued by prompt ${ev.id}`]);
           if (['identified', 'planned', 'paused'].includes(match.status)) this.setTaskStatus(match.id, 'in_progress', 'Resumed by a new prompt', [`prompt ${ev.id}`], source);
           touchedTasks.push({ id: match.id, created: false, title: match.title });
+          taskId = match.id;
         } else {
           const t = this.createTask(
             projectId,
-            { title: seg.taskTitle, description: seg.text, status: 'in_progress', phase: phaseFor(seg.taskTitle), originEventId: ev.id, originIntentId: intentId, sessionId, modeIds, method, confidence: conf, files: a.files },
+            { title: seg.taskTitle, description: seg.text, status: 'in_progress', phase: phaseFor(seg.taskTitle), originEventId: ev.id, originIntentId: intentId, sessionId, modeIds, method, confidence: conf, files: a.files, branchId: streams[0]?.branch_id },
             source,
             ts,
           );
           touchedTasks.push({ id: t.id, created: true, title: t.title });
+          taskId = t.id;
         }
+        this.captureRequirement(projectId, sessionId, ev, seg.text, ++requirementOrdinal, taskId, modeIds, method);
       }
     }
     for (const m of eventModes) this.linkMode(m, 'event', ev.id, 0.8, method, ['union of intent modes']);
@@ -399,16 +512,17 @@ export class Engine {
         if (!f || !['in_progress', 'planned', 'identified'].includes(f.status)) continue;
         const best = created.map((c) => ({ c, o: overlap(c.title, f.title + ' ' + f.description) })).sort((x, y) => y.o - x.o)[0];
         const derived = best.o >= 0.2 || a.pivotPhrases.length > 0;
-        this.setTaskStatus(fid, 'paused', `Work diverged to: ${created.map((c) => c.title).join('; ')}`, [`prompt ${ev.id}`], source);
+        // Topic changes preserve commitments; only an explicit pause changes task state.
+        if (/\b(?:pause|put on hold|stop working on)\b/i.test(ev.content)) this.setTaskStatus(fid, 'paused', 'User explicitly requested a pause', [`prompt ${ev.id}`], source);
         this.db.run("UPDATE tasks SET next_action = ? WHERE id = ? AND next_action = ''", `Resume: ${f.title}`, fid);
         if (derived) {
           const reason = [
             ...(best.o >= 0.2 ? [`shared subject terms (overlap ${best.o.toFixed(2)})`] : []),
             ...a.pivotPhrases.map((p) => `pivot phrase "${p}"`),
           ];
-          this.relate(projectId, 'task', best.c.id, 'task', fid, 'derived-from', Math.min(0.9, 0.5 + best.o), method, reason, 'accepted');
+          this.relate(projectId, 'task', best.c.id, 'task', fid, 'derived-from', Math.min(0.9, 0.5 + best.o), method, reason, 'suggested');
           const cp = this.autoCheckpoint(projectId, sessionId, fid, 'divergence', `Diverged from "${f.title}"`, [ev.id], source);
-          const br = this.createBranch(projectId, { kind: 'natural', name: `${f.title} → ${best.c.title}`.slice(0, 120), description: `Natural divergence detected: ${reason.join(', ')}. The original objective is preserved as paused.`, fromCheckpointId: cp.id, fromTaskId: fid }, source);
+          const br = this.createBranch(projectId, { kind: 'natural', name: `${f.title} → ${best.c.title}`.slice(0, 120), description: `Possible divergence: ${reason.join(', ')}. The original objective remains unfinished.`, fromCheckpointId: cp.id, fromTaskId: fid }, source);
           this.db.run('UPDATE tasks SET branch_id = ? WHERE id = ? AND branch_id IS NULL', br.id, best.c.id);
         }
       }
@@ -423,6 +537,11 @@ export class Engine {
       this.autoCheckpoint(projectId, sessionId, touchedTasks[0]?.id ?? prevFocus[0] ?? null, 'blocker', `Blocked: ${a.blockers[0].slice(0, 80)}`, [ev.id], source);
     }
     if (touchedTasks.length) this.setSessionMeta(sessionId, { focusTaskIds: [...touchedIds] });
+    const nextMode = declaredModeId ?? [...eventModes][0];
+    if (nextMode && nextMode !== this.getActiveMode(projectId, sessionId)?.id) {
+      this.activateMode(projectId, nextMode, source, sessionId);
+      this.autoCheckpoint(projectId, sessionId, null, 'mode_switch', `Focus: ${this.getMode(nextMode).name}`, [ev.id], source);
+    }
   }
 
   private applyAssistantAnalysis(projectId: string, sessionId: string, ev: any, a: Analysis) {
@@ -434,7 +553,7 @@ export class Engine {
     const scored = focus.map((fid) => ({ fid, o: claimText ? overlap(claimText, String(this.db.get('SELECT title FROM tasks WHERE id = ?', fid)?.title ?? '')) : 0 }));
     const anyHit = scored.some((x) => x.o > 0);
     for (const { fid, o } of scored) {
-      if (anyHit && o === 0 && a.completionClaims.length) continue;
+      if (a.completionClaims.length && (!anyHit || o < 0.25)) continue;
       const t = this.db.get('SELECT * FROM tasks WHERE id = ?', fid);
       if (!t) continue;
       const files = a.files;
@@ -538,14 +657,21 @@ export class Engine {
     this.emit('mode.updated', m.projectId, 'mode', id, patch as any, source);
     return u;
   }
-  activateMode(projectId: string, modeId: string | null, source?: SourceKind) {
+  activateMode(projectId: string, modeId: string | null, source?: SourceKind, sessionId?: string) {
     if (modeId) {
       const m = this.getMode(modeId);
       if (m.projectId !== projectId) throw new EngineError('forbidden', 'Mode belongs to a different project');
       if (m.status === 'archived') throw new EngineError('invalid', 'Archived modes cannot be activated');
     }
-    this.db.run('UPDATE modes SET is_active = CASE WHEN id = ? THEN 1 ELSE 0 END, status = CASE WHEN id = ? THEN \'active\' ELSE status END WHERE project_id = ?', modeId, modeId, projectId);
-    this.emit('mode.activated', projectId, 'mode', modeId, {}, source);
+    if (sessionId) {
+      if (this.getSession(sessionId).projectId !== projectId) throw new EngineError('forbidden', 'Session belongs to a different project');
+      if (modeId) this.ensureWorkstream(projectId, sessionId, modeId, source ?? this.defaultSource);
+      this.db.run('UPDATE session_workstreams SET is_active=CASE WHEN mode_id=? THEN 1 ELSE 0 END WHERE session_id=?', modeId, sessionId);
+    } else {
+      // Retained as the project default for callers that have no conversation scope.
+      this.db.run('UPDATE modes SET is_active = CASE WHEN id = ? THEN 1 ELSE 0 END, status = CASE WHEN id = ? THEN \'active\' ELSE status END WHERE project_id = ?', modeId, modeId, projectId);
+    }
+    this.emit('mode.activated', projectId, 'mode', modeId, { sessionId: sessionId ?? null, delivery: 'local-only' }, source);
     return modeId ? this.getMode(modeId) : null;
   }
   /** Merge a confirmed duplicate: links move to the target; the source is archived (history preserved). */
@@ -678,8 +804,8 @@ export class Engine {
   }
 
   // ───────────────────────────── Tasks ─────────────────────────────
-  private findMatchingOpenTask(projectId: string, title: string) {
-    const open = this.db.all(`SELECT * FROM tasks WHERE project_id = ? AND status IN (${UNFINISHED_STATUSES.map(() => '?').join(',')}) ORDER BY updated_at DESC LIMIT 200`, projectId, ...UNFINISHED_STATUSES);
+  private findMatchingOpenTask(projectId: string, title: string, sessionId?: string) {
+    const open = this.db.all(`SELECT * FROM tasks WHERE project_id = ? AND status IN (${UNFINISHED_STATUSES.map(() => '?').join(',')}) ${sessionId ? 'AND EXISTS (SELECT 1 FROM task_sessions ts WHERE ts.task_id=tasks.id AND ts.session_id=?)' : ''} ORDER BY updated_at DESC LIMIT 200`, projectId, ...UNFINISHED_STATUSES, ...(sessionId ? [sessionId] : []));
     let best: any = null;
     let bestScore = 0;
     for (const t of open) {
@@ -750,6 +876,9 @@ export class Engine {
     const ts = now();
     const ev = [...parseJson<string[]>(t.evidence, []), ...evidence].slice(-50);
     this.db.run('UPDATE tasks SET status = ?, evidence = ?, updated_at = ?, completed_at = ? WHERE id = ?', status, ev, ts, status === 'completed' ? ts : null, id);
+    const requirementStatus: Record<string, RequirementStatus> = { identified:'requested',planned:'requested',in_progress:'in_progress',paused:'deferred',blocked:'blocked',implemented:'implemented',verified:'verified',completed:'verified',abandoned:'cancelled' };
+    const next = ['verified','completed'].includes(status) && !ev.length ? 'implemented' : requirementStatus[status];
+    this.db.run('UPDATE request_requirements SET status=?, evidence=?, updated_at=? WHERE task_id=? AND corrected=0', next, ev, ts, id);
     this.db.run('INSERT INTO task_status_history (task_id, from_status, to_status, reason, evidence, source, created_at) VALUES (?,?,?,?,?,?,?)', id, t.status, status, reason, evidence, source ?? this.defaultSource, ts);
     const type: WorkflowEventType = status === 'blocked' ? 'task.blocked' : status === 'completed' ? 'task.completed' : 'task.updated';
     this.emit(type, t.project_id, 'task', id, { from: t.status, to: status, reason }, source);
@@ -916,11 +1045,16 @@ export class Engine {
       if (ex) return this.getCheckpoint(ex.id);
     }
     if (input.taskId && this.projectOfEntity('task', input.taskId) !== projectId) throw new EngineError('forbidden', 'Task belongs to a different project');
-    const tasks = this.listTasks(projectId, { limit: 300 });
+    if (input.sessionId && this.getSession(input.sessionId).projectId !== projectId) throw new EngineError('forbidden', 'Session belongs to a different project');
+    const sourceRows = (input.sourceEventIds ?? []).map((id) => this.db.get('SELECT id,session_id,seq,ts FROM conversation_events WHERE id=?', id)).filter(Boolean) as any[];
+    if (sourceRows.some((e) => this.getSession(e.session_id).projectId !== projectId || (input.sessionId && e.session_id !== input.sessionId))) throw new EngineError('forbidden', 'Checkpoint evidence belongs to another scope');
+    const cutoff = sourceRows.sort((a,b) => b.seq-a.seq)[0] ?? (input.sessionId ? this.db.get('SELECT id,seq,ts FROM conversation_events WHERE session_id=? AND analyzed=1 ORDER BY seq DESC LIMIT 1', input.sessionId) : null);
+    const tasks = this.listTasks(projectId, { limit: 5000 }).filter((t) => (!input.sessionId || t.sessionIds.includes(input.sessionId)) && (!input.branchId || t.branchId === input.branchId) && (!input.modeIds?.length || t.modeIds.some((m) => input.modeIds!.includes(m))) && (!cutoff || !t.originEventId || Number(this.db.get('SELECT seq FROM conversation_events WHERE id=?', t.originEventId)?.seq ?? 0) <= cutoff.seq));
     const scope = input.taskId ? tasks.filter((t) => t.id === input.taskId) : tasks;
-    const completed = scope.filter((t) => ['implemented', 'verified', 'completed'].includes(t.status)).map((t) => `${t.title} [${t.status}]`).slice(0, 30);
-    const unfinished = tasks.filter((t) => UNFINISHED_STATUSES.includes(t.status) && t.status !== 'implemented').map((t) => `${t.title} [${t.status}]`).slice(0, 30);
-    const decisions = input.decisions ?? this.db.all('SELECT title FROM decisions WHERE project_id = ? ORDER BY created_at DESC LIMIT 10', projectId).map((r) => r.title);
+    const completed = scope.filter((t) => ['verified', 'completed'].includes(t.status)).map((t) => `${t.title} [${t.status}]`).slice(0, 30);
+    const unfinished = tasks.filter((t) => UNFINISHED_STATUSES.includes(t.status)).map((t) => `${t.title} [${t.status}]`).slice(0, 30);
+    const scopedDecisions = this.listDecisions(projectId).filter((d) => (!input.sessionId || d.sessionId===input.sessionId) && (!input.modeIds?.length || d.modeIds.some((m) => input.modeIds!.includes(m))) && (!cutoff || !d.sourceEventId || Number(this.db.get('SELECT seq FROM conversation_events WHERE id=?', d.sourceEventId)?.seq ?? 0)<=cutoff.seq));
+    const decisions = input.decisions ?? scopedDecisions.slice(0,10).map((d) => d.title);
     const nextSteps = input.nextSteps ?? tasks.filter((t) => UNFINISHED_STATUSES.includes(t.status) && t.nextAction).map((t) => t.nextAction).slice(0, 10);
     const files = [...new Set(scope.flatMap((t) => t.files))].slice(0, 50);
     const srcEvents = input.sourceEventIds ?? [];
@@ -931,13 +1065,15 @@ export class Engine {
     }
     const id = newId('chk');
     const t = now();
-    const modeIds = input.modeIds ?? (input.taskId ? this.modeIdsFor('task', input.taskId) : this.db.all('SELECT id FROM modes WHERE project_id = ? AND is_active = 1', projectId).map((r) => r.id));
+    const active = this.getActiveMode(projectId, input.sessionId ?? undefined);
+    const modeIds = input.modeIds ?? (input.taskId ? this.modeIdsFor('task', input.taskId) : active ? [active.id] : []);
     this.db.run(
       `INSERT INTO checkpoints (id, project_id, session_id, task_id, title, summary, trigger, decisions, completed, unfinished, next_steps, files, git_state, source_event_ids, provenance, idempotency_key, branch_id, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, projectId, input.sessionId ?? null, input.taskId ?? null, input.title?.trim() || `Checkpoint ${t.slice(0, 16).replace('T', ' ')}`, summary, input.trigger ?? 'manual',
       decisions, completed, unfinished, nextSteps, files, project.repoPath ? gitState(project.repoPath) : null, srcEvents, input.provenance ?? `manual (${source ?? this.defaultSource})`, input.idempotencyKey ?? null, input.branchId ?? null, t,
     );
+    this.db.run('UPDATE checkpoints SET snapshot=? WHERE id=?', { version: 1, sessionId: input.sessionId ?? null, branchId: input.branchId ?? null, modeIds, cutoff: cutoff ? { eventId: cutoff.id, seq: cutoff.seq, ts: cutoff.ts } : null, tasks: scope, decisions: scopedDecisions, requests: this.listRequests(projectId, input.sessionId ?? undefined).filter((r) => !cutoff || Number(this.db.get('SELECT seq FROM conversation_events WHERE id=?',r.eventId)?.seq ?? 0)<=cutoff.seq) }, id);
     for (const m of modeIds) this.linkMode(m, 'checkpoint', id, 1, 'metadata', ['mode at checkpoint time']);
     this.index('checkpoint', id, projectId, t, input.title ?? 'Checkpoint', `${summary} ${unfinished.join(' ')} ${decisions.join(' ')}`);
     this.emit('checkpoint.created', projectId, 'checkpoint', id, { title: input.title, trigger: input.trigger ?? 'manual' }, source);
@@ -956,7 +1092,7 @@ export class Engine {
   }
 
   // ───────────────────────────── Branches ─────────────────────────────
-  createBranch(projectId: string, input: { kind: BranchKind; name: string; description?: string; fromCheckpointId?: string | null; fromTaskId?: string | null; continuation?: 'native-fork' | 'context-based' | 'none'; externalThreadId?: string | null }, source?: SourceKind) {
+  createBranch(projectId: string, input: { kind: BranchKind; name: string; description?: string; fromCheckpointId?: string | null; fromTaskId?: string | null; continuation?: 'native-fork' | 'context-based' | 'none'; externalThreadId?: string | null; alternativeGroup?: string | null }, source?: SourceKind) {
     this.getProject(projectId);
     if (!input.name?.trim()) throw new EngineError('invalid', 'Branch name is required');
     if (input.fromCheckpointId && this.projectOfEntity('checkpoint', input.fromCheckpointId) !== projectId) throw new EngineError('forbidden', 'Checkpoint belongs to a different project');
@@ -968,6 +1104,7 @@ export class Engine {
       'INSERT INTO branches (id, project_id, kind, name, description, from_checkpoint_id, from_task_id, status, continuation, external_thread_id, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
       id, projectId, input.kind, input.name.trim(), input.description ?? '', input.fromCheckpointId ?? null, input.fromTaskId ?? null, 'open', input.continuation ?? 'none', input.externalThreadId ?? null, '', t, t,
     );
+    if (input.alternativeGroup) this.db.run('UPDATE branches SET alternative_group=? WHERE id=?',input.alternativeGroup,id);
     if (input.fromCheckpointId) this.relate(projectId, 'branch', id, 'checkpoint', input.fromCheckpointId, input.kind === 'historical' ? 'derived-from' : 'explores', 1, 'metadata', [`${input.kind} branch`], 'accepted', source);
     else if (input.fromTaskId) this.relate(projectId, 'branch', id, 'task', input.fromTaskId, 'originated-from', 1, 'metadata', [`${input.kind} branch`], 'accepted', source);
     this.emit('branch.created', projectId, 'branch', id, { name: input.name, kind: input.kind }, source);
@@ -991,12 +1128,12 @@ export class Engine {
     this.emit('branch.updated', b.projectId, 'branch', id, patch as any, source);
     return this.getBranch(id);
   }
-  /** Select the preferred alternative; siblings from the same checkpoint are archived, never deleted. */
-  selectBranch(id: string, source?: SourceKind) {
+  /** Selection is non-destructive. Archiving requires an explicit alternative group and opt-in. */
+  selectBranch(id: string, source?: SourceKind, archiveAlternatives = false) {
     const b = this.getBranch(id);
     this.db.tx(() => {
-      if (b.fromCheckpointId)
-        this.db.run("UPDATE branches SET status = 'archived', updated_at = ? WHERE project_id = ? AND from_checkpoint_id = ? AND id != ? AND status != 'archived'", now(), b.projectId, b.fromCheckpointId, id);
+      const group = this.db.get('SELECT alternative_group FROM branches WHERE id=?', id)?.alternative_group;
+      if (archiveAlternatives && group) this.db.run("UPDATE branches SET status='archived',updated_at=? WHERE project_id=? AND alternative_group=? AND id!=? AND status!='archived'",now(),b.projectId,group,id);
       this.db.run("UPDATE branches SET status = 'selected', updated_at = ? WHERE id = ?", now(), id);
       this.emit('branch.updated', b.projectId, 'branch', id, { status: 'selected' }, source);
     });

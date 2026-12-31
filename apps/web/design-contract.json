@@ -1,0 +1,20 @@
+{
+  "surface": "ContextGraph local workflow workspace",
+  "job": "Recover what was requested, inspect evidence and continue unfinished work across conversational detours.",
+  "primaryAction": "Review remaining requirements and prepare scoped continuation context",
+  "hierarchy": ["Project and agent state", "Requests and verified completion", "Session workstreams", "Evidence and continuation", "Graph and historical inspection"],
+  "targetViewports": ["1440x900", "390x844"],
+  "references": [
+    {"url": "https://www.nngroup.com/articles/progressive-disclosure/", "observation": "Introduce one concept at a time; keep advanced controls accessible without requiring them for the first useful action."},
+    {"url": "https://www.getlayers.ai/docs", "observation": "Use coherent tabs, restrained transitions and deliberate spacing; no external assets or template source are copied."},
+    {"url": "https://www.w3.org/WAI/WCAG22/quickref/", "observation": "Keyboard controls, visible focus, status text beyond color, responsive reflow and reduced motion are design requirements."}
+  ],
+  "states": {
+    "loading": {"trigger": "Request fetch", "feedback": "Stable skeleton and loading status", "nextAction": "Wait or navigate elsewhere"},
+    "empty": {"trigger": "No request ledger entries", "feedback": "Explain how requests become tracked", "nextAction": "Connect agent, rebuild existing history or replay example"},
+    "error": {"trigger": "Failed fetch or update", "feedback": "Specific error message", "nextAction": "Retry without discarding local input"},
+    "partial": {"trigger": "Unverified implementation or blocked work", "feedback": "Separate verified, claimed, blocked and remaining counts", "nextAction": "Inspect source and add evidence"},
+    "success": {"trigger": "Requirement correction saved", "feedback": "Saved announcement and updated progress", "nextAction": "Review next requirement or revert status"},
+    "permission": {"trigger": "Agent integration unavailable or history reading not enabled", "feedback": "Requests empty state links to explicit connection settings", "nextAction": "Open Integrations; no automatic configuration writes"}
+  }
+}

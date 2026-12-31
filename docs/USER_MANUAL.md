@@ -8,12 +8,18 @@ It is **independent of your agent**. It does not replace Codex; you keep working
 
 ## 1. Key concepts
 
+Start on **Requests & outcomes**. Choose a conversation, inspect its original requests and review the extracted requirements. Seven verified requirements out of ten means 70% verified; reported implementation, blocked and deferred work stay outstanding. Evidence supplied during manual review is your recorded confirmation, not an independent audit by ContextGraph.
+
+Use **Take the guided tour**, or **Help → Replay guided tour**, to explore labelled interactive sample data. The guide can be skipped and is not shown on every launch. It demonstrates automatic modes, connected workstreams, a business detour, evidence and continuation without changing real conversations.
+
 | Term | Meaning |
 |---|---|
 | **Project** | Usually one repository. Sessions join a project by repository path or Git remote (or by you assigning them) — never by similar names. |
 | **Session** | One agent conversation (e.g. one Codex thread). |
 | **Mode** | A *category* of intent, such as UI, Backend, Debugging, Business. Modes are not a fixed list: they are created automatically or by you. One prompt/task can belong to several modes. |
 | **Task** | A specific objective ("Redesign the student profile"). Statuses: identified, planned, in progress, paused, blocked, implemented, verified, completed, abandoned. |
+| **Requirement** | One tracked outcome from a user request, with its own status, source and evidence. Implementation subtasks do not replace the original request. |
+| **Workstream** | A mode's organizational branch within a conversation. Separate workstreams can share dependencies without sharing active focus across conversations. |
 | **Checkpoint** | A saved snapshot of where things stood: decisions, completed and unfinished work, next steps, files, read-only Git state, and references to the source messages. |
 | **Decision** | A recorded choice ("we decided to use Tailwind"). |
 | **Branch** | A *conversation-level* alternative or divergence. It never creates a Git branch or changes files. |
@@ -22,7 +28,7 @@ It is **independent of your agent**. It does not replace Codex; you keep working
 
 ## 2. Requirements and installation
 
-Supported: Linux, macOS and Windows with **Node.js ≥ 22.13** (uses the built-in `node:sqlite`) and **pnpm 10**. Tested in this release on Linux only (see TEST_REPORT).
+For the source workflow, use **Node.js ≥ 22.19** and **pnpm 10.28.0**. The Windows desktop application includes its runtime; see [DESKTOP.md](DESKTOP.md). Consult TEST_REPORT for executed checks and untested platforms.
 
 ```bash
 corepack enable              # or: npm i -g pnpm@10
@@ -45,7 +51,11 @@ Open **http://127.0.0.1:4317**. The server listens on loopback only.
 3. **Detect Codex**: shows whether the CLI and your Codex home were found. You can skip everything Codex-related.
 4. **MCP** (optional): a command to register ContextGraph's MCP server with Codex.
 5. **Import history** (optional, read-only, opt-in).
-6. **Open the map.**
+6. **Open the workspace**, then explore or skip the interactive guide.
+
+You can correct a requirement from **Review**, record evidence, change its status or remove it from scope. Removing an outcome is a recorded scope change rather than completed work. Add a missed required outcome only when you intend to include it; assistant suggestions do not become commitments automatically.
+
+After selecting a conversation, **Set this conversation's mode** lets you reuse or create a named mode. By default this organizes ContextGraph only. Sending mode instructions is a separate explicit managed Codex action; the result reports whether it was submitted or failed. It does not guarantee the agent followed the instructions.
 
 ## 4. Connecting Codex
 

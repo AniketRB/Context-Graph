@@ -1,10 +1,31 @@
 # ContextGraph
 
-**A local workflow map for your Codex conversations.** Find unfinished tasks, revisit decisions, explore branches, and resume work with the original context.
+**Track what you asked your coding agent to do—and what remains.** ContextGraph organizes conversations into connected modes, source-linked requirements, checkpoints and branches.
 
 Keep using Codex normally. ContextGraph reads its local conversation files and organizes each session into modes, tasks, checkpoints, decisions, and conversation branches. Select an item to inspect its original messages and evidence.
 
 **Status: alpha.** Real Codex history import and a basic App Server connection have been exercised on Windows. The default classifier uses keywords and rules, so classifications need human review. See [validation results](docs/TEST_REPORT.md) and [known limitations](docs/KNOWN_LIMITATIONS.md).
+
+## Windows application
+
+Download the Windows executable from [GitHub Releases](https://github.com/AniketRB/Context-Graph/releases). The packaged application includes its runtime; the source-development commands below are not required to run it. Your coding agent is installed and authenticated separately.
+
+Packaging source and build instructions are in this repository. Generated `.exe` files stay out of Git history. See [desktop setup and rebuilding](docs/DESKTOP.md).
+
+## What changed in 0.2.0
+
+- **Requests & outcomes:** inspect the original prompt, review each detected requirement, and distinguish verified completion from an agent's implementation claim.
+- **Automatic conversation workstreams:** detected UI, Backend, Business and other modes get connected organizational branches. Earlier work stays outstanding through detours.
+- **Interactive introduction:** explore labelled sample data, skip the tour, and replay it from Help.
+- **Evidence-backed review:** correct requirement text or status, record verification notes, and keep the original source intact.
+
+Seven verified requirements out of ten display **70% verified**, even if another item was reported implemented. This measures tracked request coverage, not overall code quality. Mode organization alone does not change the destination agent thread.
+
+The [changelog](CHANGELOG.md) compares this update with the previous published commit.
+
+![Requests, evidence and connected workstreams using synthetic demo data](docs/screenshots/workflow/requests-desktop.png)
+
+The overview aggregates tracked requests; each original prompt also keeps its own completion percentage. The screenshots contain labelled synthetic examples.
 
 ## Run locally alongside Codex
 
@@ -39,8 +60,8 @@ Open **http://127.0.0.1:4318**. Keep the terminal running; press **Ctrl+C** to s
 
 ## Explore a conversation
 
-1. Choose a project from the top bar.
-2. Open **Sessions**, then click **View workflow** for a conversation.
+1. Choose a project from the top bar. Start with **Requests & outcomes** to inspect requested work and evidence.
+2. Select a conversation in that view, or open **Sessions**, then click **View workflow** for its graph.
 3. Use **Project**, **By mode**, **Sessions**, **Timeline**, or **Unfinished**. The **Filter by session** control selects one chat or all project sessions.
 4. Set depth to **3** for tasks, checkpoints, decisions, and branches; depth **4** adds originating prompts.
 5. Select a node for source messages, evidence, status history, relationships, and actions. Correct inaccurate mode assignments in the details panel.
@@ -96,12 +117,12 @@ pnpm test:e2e
 
 Development uses API port **4317** and Vite port **5173**. Stop another server using 4317 first. The recommended real-history viewer uses **4318**.
 
-Last recorded Windows verification: **45 unit/integration tests and 13 browser checks passed**. These results describe that run, not every environment. See [TEST_REPORT.md](docs/TEST_REPORT.md) for evidence and remaining gaps.
+See [TEST_REPORT.md](docs/TEST_REPORT.md) for executed checks, packaged runtime validation, and remaining gaps. The original alpha's results are retained there as historical evidence.
 
 Architecture: React + XYFlow, Fastify HTTP/SSE, SQLite, a shared TypeScript Engine, and an MCP server. Read [ARCHITECTURE.md](docs/ARCHITECTURE.md), [DATA_MODEL.md](docs/DATA_MODEL.md), and [AGENTS.md](AGENTS.md).
 
 ## Contributing and license
 
-Useful next work includes extraction-quality evaluation, complete real Codex managed-chat validation, a Claude transcript adapter, and installer/large-history improvements. See [CONTRIBUTING.md](CONTRIBUTING.md) and [RELEASE_READINESS.md](docs/RELEASE_READINESS.md).
+Useful next work includes extraction-quality evaluation, complete real Codex managed-chat validation, a Claude transcript adapter, and large-history improvements. See [CONTRIBUTING.md](CONTRIBUTING.md) and [RELEASE_READINESS.md](docs/RELEASE_READINESS.md).
 
 **UNLICENSED.** Source is published for inspection; an open-source license has not been granted. All rights reserved unless the owner separately grants permission. This repository should not be described as open source until a license is selected.

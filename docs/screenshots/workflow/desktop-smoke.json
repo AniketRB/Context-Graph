@@ -1,0 +1,77 @@
+{
+  "ok": true,
+  "health": {
+    "ok": true,
+    "version": "0.2.0",
+    "db": "[isolated temporary profile]/contextgraph.db",
+    "bind": "127.0.0.1",
+    "providers": [
+      {
+        "name": "deterministic",
+        "method": "deterministic",
+        "external": false,
+        "available": true,
+        "detail": "Built-in rule and keyword classifier (no semantic model). Always available."
+      }
+    ]
+  },
+  "rendered": {
+    "title": "ContextGraph",
+    "text": "1. Welcome ›\n2. Project ›\n3. Codex ›\n4. MCP ›\n5. Import ›\n6. Finish\n◈ ContextGraph\n\nThe conversation is linear, but the work itself is not.\n\nContextGraph turns your AI conversations into a map of workstreams — UI, backend, debugging, planning — with the objectives you left unfinished, the decisions you made, checkpoints you can return to, and alternatives you can compare. Everything stays on this machine: no account, no telemetry, no cloud upload.\n\nGet started\nExplore labelled demo data instead\nSystem\nLight\nDark",
+    "ready": "complete",
+    "nodeAvailable": false
+  },
+  "security": {
+    "nodeIntegration": false,
+    "contextIsolation": true,
+    "sandbox": true
+  },
+  "baseUrl": "http://127.0.0.1:52417",
+  "dataDir": "[isolated temporary profile]",
+  "serverPid": 15852,
+  "packaged": true,
+  "versions": {
+    "node": "24.24.0",
+    "acorn": "8.19.0",
+    "ada": "4.0.0",
+    "amaro": "1.1.11",
+    "ares": "1.34.9",
+    "brotli": "1.2.0",
+    "cldr": "48.0",
+    "icu": "78.2",
+    "llhttp": "9.5.0",
+    "merve": "1.2.2",
+    "modules": "150",
+    "napi": "10",
+    "nbytes": "0.1.5",
+    "ncrypto": "0.0.1",
+    "nghttp2": "1.71.0",
+    "nghttp3": "",
+    "ngtcp2": "",
+    "openssl": "0.0.0",
+    "simdjson": "5.3.0",
+    "simdutf": "7.7.0",
+    "sqlite": "3.54.1",
+    "tz": "2026e",
+    "undici": "7.30.4",
+    "unicode": "17.0",
+    "uv": "1.52.1",
+    "uvwasi": "0.0.23",
+    "v8": "15.6.75.113-electron.c7ba4130c1049e77",
+    "zlib": "1.3.2.1-motley",
+    "zstd": "1.6.0",
+    "electron": "45.8.3",
+    "chrome": "156.0.8078.159"
+  },
+  "mcp": {
+    "ok": true,
+    "toolCount": 17,
+    "serverInfo": {
+      "name": "contextgraph",
+      "version": "0.2.0"
+    }
+  },
+  "redactions": [
+    "Temporary profile paths redacted; raw evidence retained in ignored test-results/desktop/smoke.json"
+  ]
+}

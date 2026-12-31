@@ -128,6 +128,28 @@ describe('Codex integration through the HTTP API (A11: disconnect / reconnect / 
 });
 
 describe('Managed sessions via App Server client (PROTOCOL STUB, not real Codex)', () => {
+  it('records explicit mode submission and failure without claiming acknowledgement', async () => {
+    process.env.CODEX_HOME = home;
+    process.env.CODEX_BIN = join(root, 'tests/helpers/fake-codex.mjs');
+    const project = e.createProject({ name: 'Mode delivery test' });
+    const mode = e.createMode(project.id, { name: 'Backend revamp', origin: 'manual' });
+    const { app } = await buildApp({ engine: e, host: '127.0.0.1', port: 4396 });
+    const headers = { host: '127.0.0.1:4396', 'content-type': 'application/json' };
+    const post = (url: string, payload: any = {}) => app.inject({ method: 'POST', url, headers, payload });
+    try {
+      const session = (await post('/api/managed/threads', { projectId: project.id })).json();
+      const result = await post(`/api/sessions/${session.id}/mode`, { modeId: mode.id, deliver: true });
+      expect(result.statusCode).toBe(200);
+      expect(result.json().delivery.status).toBe('submitted');
+      expect(result.json().delivery.detail).toMatch(/does not prove/i);
+      expect(e.getPref(`mode_delivery:${session.id}`, null)).toMatchObject({ status: 'submitted', modeId: mode.id });
+      expect(e.listEvents(session.id).some((event) => event.role === 'user' && event.content.includes('Backend revamp workstream'))).toBe(true);
+      await post('/api/integrations/codex/disconnect');
+      expect((await post(`/api/sessions/${session.id}/mode`, { modeId: mode.id, deliver: true })).statusCode).toBe(500);
+      expect(e.getPref(`mode_delivery:${session.id}`, null)).toMatchObject({ status: 'failed', modeId: mode.id });
+    } finally { await app.close(); }
+  });
+
   it('initializes, creates/forks threads, streams deltas, records events and answers approvals', async () => {
     process.env.CODEX_HOME = home;
     process.env.CODEX_BIN = join(root, 'tests/helpers/fake-codex.mjs');

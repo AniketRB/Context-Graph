@@ -208,8 +208,26 @@ export class CodexManager {
     return { turnId: res?.turn?.id ?? null, eventId: ev?.id ?? null };
   }
 
-  contextFor(projectId: string, taskId?: string) {
-    return buildContextPackage(this.engine, projectId, { taskId });
+  async deliverMode(sessionId: string, modeId: string) {
+    const session = this.engine.getSession(sessionId);
+    const mode = this.engine.getMode(modeId);
+    if (!session.projectId || mode.projectId !== session.projectId) throw new Error('Mode does not belong to this conversation project');
+    const key = `mode_delivery:${sessionId}`;
+    this.engine.setPref(key, { status: 'pending', modeId, at: new Date().toISOString() });
+    try {
+      const context = buildContextPackage(this.engine, session.projectId, { sessionId, modeId });
+      const result = await this.submitPrompt(sessionId, `Focus on the ${mode.name} workstream. ${mode.description}\nPreserve other workstreams and their unfinished commitments. Continue only work relevant to this mode; report dependencies explicitly.`, { contextMarkdown: context.markdown });
+      const delivery = { status: 'submitted', modeId, turnId: result.turnId, at: new Date().toISOString(), detail: 'Codex accepted a turn. This does not prove the agent followed the mode instructions.' };
+      this.engine.setPref(key, delivery);
+      return delivery;
+    } catch (error: any) {
+      this.engine.setPref(key, { status: 'failed', modeId, at: new Date().toISOString(), detail: String(error.message ?? error) });
+      throw error;
+    }
+  }
+
+  contextFor(projectId: string, taskId?: string, sessionId?: string) {
+    return buildContextPackage(this.engine, projectId, { taskId, sessionId });
   }
 
   stop() {

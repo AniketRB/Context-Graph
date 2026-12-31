@@ -92,8 +92,23 @@ export const WORKFLOW_EVENT_TYPES = [
   'managed.delta',
   'managed.approval',
   'data.deleted',
+  'request.created',
+  'requirement.updated',
+  'workstream.created',
 ] as const;
 export type WorkflowEventType = (typeof WORKFLOW_EVENT_TYPES)[number];
+
+export const REQUIREMENT_STATUSES = ['requested', 'in_progress', 'implemented', 'verified', 'blocked', 'deferred', 'cancelled'] as const;
+export type RequirementStatus = (typeof REQUIREMENT_STATUSES)[number];
+export interface RequestRequirement {
+  id: string; text: string; originalText: string; status: RequirementStatus;
+  taskId: string | null; modeIds: string[]; evidence: string[]; method: string; corrected: boolean;
+}
+export interface PromptRequest {
+  id: string; projectId: string; sessionId: string; eventId: string; title: string;
+  originalText: string; sourceText: string; createdAt: string; requirements: RequestRequirement[];
+  summary: { total: number; originalTotal: number; verified: number; implemented: number; blocked: number; cancelled: number; remaining: number; percent: number | null };
+}
 
 export interface WorkflowEvent {
   id: number;
@@ -210,6 +225,7 @@ export interface Task {
 }
 
 export interface Checkpoint {
+  snapshot?: { version: number; sessionId: string | null; branchId: string | null; modeIds: string[]; cutoff: { eventId: string; seq: number; ts: string } | null; tasks: Task[]; decisions: Decision[]; requests: PromptRequest[] } | null;
   id: string;
   projectId: string;
   sessionId: string | null;

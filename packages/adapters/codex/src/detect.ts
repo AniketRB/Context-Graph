@@ -17,7 +17,7 @@ export function findCodexBinary(): string | null {
 }
 
 export function codexInvocation(binary: string, args: string[]) {
-  return /\.(?:mjs|cjs|js)$/i.test(binary) ? { command: process.execPath, args: [binary, ...args] } : { command: binary, args };
+  return /\.(?:mjs|cjs|js)$/i.test(binary) ? { command: process.env.CONTEXTGRAPH_NODE_BINARY || process.execPath, args: [binary, ...args] } : { command: binary, args };
 }
 
 function runCodex(binary: string, args: string[]) {

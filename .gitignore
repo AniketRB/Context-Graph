@@ -14,3 +14,9 @@ playwright-report/
 coverage/
 *.log
 .DS_Store
+release/
+.desktop-runtime/
+*.exe
+*.blockmap
+.desktop-cache/
+apps/desktop/stage/
