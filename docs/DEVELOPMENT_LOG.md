@@ -2,6 +2,8 @@
 
 ## 0.2.0 — 2026-12-31
 
+Release follow-up: scoped session graph selection to its project and waited for the session selector to load. Both local browser suites passed (13/13 and 7/7). GitHub Windows packaging also passed installer, portable, unpacked UI and MCP smoke checks for the preceding draft. Added publication after successful source CI and repeat Windows launcher checks, with release notes and download instructions. The final source upload is pending repository write access; the connected GitHub integration returned HTTP 403 and the local credential manager returned access denied.
+
 Baseline: published commit `68df033`. [CHANGELOG.md](../CHANGELOG.md) records before/after behavior; [WORKFLOW_DESIGN.md](WORKFLOW_DESIGN.md) records the design and integration boundaries.
 
 - Added an append-only schema migration for prompt requests, individually reviewed requirements, requirement audit history, session workstreams, alternative groups and checkpoint snapshots. Old raw events remain unchanged; existing tasks seed a conservative historical ledger.
